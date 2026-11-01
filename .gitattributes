@@ -1,0 +1,8 @@
+* text=auto eol=crlf
+*.ico binary
+*.exe binary
+*.dll binary
+*.wav binary
+*.mp3 binary
+*.wma binary
+*.raw binary

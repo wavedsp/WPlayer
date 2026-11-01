@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>wplayer</AssemblyName>
+    <Version>1.0.0</Version>
+    <RootNamespace>WPlayer</RootNamespace>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>wplayer.ico</ApplicationIcon>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PlatformTarget>x64</PlatformTarget>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <!-- Uses the machine-wide .NET Desktop Runtime, whose files are shared and already scanned, so launches faster than a bundled runtime. -->
+    <SelfContained>false</SelfContained>
+    <!-- WPF does not support Native AOT; ReadyToRun precompiles the app and package assemblies at publish. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
+  <Target Name="BuildNativeAudio" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true'">
+    <Exec Command="powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildProjectDirectory)\..\WPlayer.Native\build-native.ps1&quot; -Configuration $(Configuration)"/>
+  </Target>
+  <ItemGroup>
+    <PackageReference Include="TagLibSharp" Version="2.3.0"/>
+    <None Include="..\..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <None Update="licenses\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+    <InternalsVisibleTo Include="WPlayer.Tests"/>
+    <Resource Include="wplayer.ico"/>
+    <Content Include="..\WPlayer.Native\bin\x64\$(Configuration)\wplayer_native.dll"
+             Link="wplayer_native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest"/>
+  </ItemGroup>
+  <Target Name="IncludeRuntimeNotices" AfterTargets="ComputeFilesToPublish" Condition="'$(SelfContained)' == 'true'">
+    <ItemGroup>
+      <_CoreRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(FrameworkName)' == 'Microsoft.NETCore.App'"/>
+      <_DesktopRuntimePack Include="@(ResolvedRuntimePack)" Condition="'%(FrameworkName)' == 'Microsoft.WindowsDesktop.App'"/>
+      <ResolvedFileToPublish Include="@(_CoreRuntimePack->'%(PackageDirectory)\LICENSE.TXT')"
+                             RelativePath="licenses\dotnet\LICENSE.txt" CopyToPublishDirectory="Always"/>
+      <ResolvedFileToPublish Include="@(_CoreRuntimePack->'%(PackageDirectory)\THIRD-PARTY-NOTICES.TXT')"
+                             RelativePath="licenses\dotnet\ThirdPartyNotices.txt" CopyToPublishDirectory="Always"/>
+      <ResolvedFileToPublish Include="@(_DesktopRuntimePack->'%(PackageDirectory)\LICENSE')"
+                             RelativePath="licenses\windowsdesktop\LICENSE.txt" CopyToPublishDirectory="Always"/>
+    </ItemGroup>
+    <Error Condition="'@(_CoreRuntimePack)' == '' or '@(_DesktopRuntimePack)' == ''"
+           Text="The resolved .NET core and Windows Desktop runtime packs are required to include their redistribution notices."/>
+  </Target>
+</Project>

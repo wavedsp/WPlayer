@@ -1,0 +1,311 @@
+<Window x:Class="WPlayer.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="WPlayer" Icon="/wplayer;component/wplayer.ico" Width="1180" Height="780" MinWidth="900" MinHeight="620"
+        WindowStartupLocation="CenterScreen" PreviewKeyDown="Window_KeyDown" Closing="Window_Closing">
+  <DockPanel>
+    <Menu DockPanel.Dock="Top">
+      <MenuItem Header="_File">
+        <MenuItem Header="_New playlist..." InputGestureText="Ctrl+N" Click="NewPlaylist_Click"/>
+        <MenuItem Header="_Add files..." InputGestureText="Ctrl+O" Click="AddFiles_Click"/>
+        <Separator/>
+        <MenuItem Header="Open _library folder" Click="OpenLibrary_Click"/>
+        <Separator/>
+        <MenuItem Header="E_xit" Click="Exit_Click"/>
+      </MenuItem>
+      <MenuItem Header="_Playback">
+        <MenuItem Header="_Play / Pause" InputGestureText="Space" Click="PlayPause_Click"/>
+        <MenuItem Header="_Stop" Click="Stop_Click"/>
+        <MenuItem Header="Pre_vious track" InputGestureText="Ctrl+Left" Click="Previous_Click"/>
+        <MenuItem Header="_Next track" InputGestureText="Ctrl+Right" Click="Next_Click"/>
+      </MenuItem>
+      <MenuItem Header="_Options">
+        <MenuItem Header="_Audio and WinSap settings..." Click="Settings_Click"/>
+        <MenuItem Header="_Appearance..." Click="Settings_Click"/>
+        <Separator/>
+        <MenuItem x:Name="ShowLyricsMenu" Header="Show _lyrics" IsCheckable="True" IsChecked="True" Click="Lyrics_Click"/>
+      </MenuItem>
+      <MenuItem Header="_Help">
+        <MenuItem Header="_About WPlayer" Click="About_Click"/>
+      </MenuItem>
+    </Menu>
+    <StatusBar DockPanel.Dock="Bottom" Background="{DynamicResource HeaderBackground}" Foreground="{DynamicResource Text}" Padding="8,3">
+      <StatusBarItem DockPanel.Dock="Right">
+        <Button Content="{Binding RawStatus}" Click="Settings_Click" Padding="5,0" Margin="0"
+                MinHeight="22" ToolTip="Configure raw PCM sample rate, channels, and bit depth"/>
+      </StatusBarItem>
+      <Separator DockPanel.Dock="Right"/>
+      <StatusBarItem DockPanel.Dock="Right" Content="{Binding LibrarySummary}"/>
+      <StatusBarItem><TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis"/></StatusBarItem>
+    </StatusBar>
+    <Grid x:Name="MainPanels" Margin="8" SizeChanged="Panels_SizeChanged">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition x:Name="PlaylistColumn" Width="235" MinWidth="170" MaxWidth="440"/>
+        <ColumnDefinition Width="7"/>
+        <ColumnDefinition x:Name="FilePanelColumn" Width="*" MinWidth="680"/>
+      </Grid.ColumnDefinitions>
+      <Border x:Name="PlaylistPanel" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1"
+              SizeChanged="Panels_SizeChanged">
+        <DockPanel>
+          <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1">
+            <DockPanel Margin="10,5">
+              <Button DockPanel.Dock="Right" Content="&#xE710;" Style="{StaticResource IconButton}"
+                      ToolTip="New playlist (Ctrl+N)" AutomationProperties.Name="New playlist" Click="NewPlaylist_Click"/>
+              <TextBlock Text="Playlists" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Border>
+          <TextBlock DockPanel.Dock="Bottom" Margin="12" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                     Text="Listening lists are saved automatically. Removing an item never deletes its audio file."/>
+          <Grid>
+            <ListBox x:Name="PlaylistList" ItemsSource="{Binding Playlists}" BorderThickness="0" Background="{DynamicResource Surface}"
+                     SelectedItem="{Binding SelectedPlaylist}" SelectionChanged="Playlist_SelectionChanged"
+                     AllowDrop="True" PreviewMouseLeftButtonDown="Reorder_MouseDown" PreviewMouseMove="Reorder_MouseMove"
+                     PreviewMouseLeftButtonUp="Reorder_MouseUp" DragOver="Reorder_DragOver" Drop="Reorder_Drop"
+                     DragLeave="Reorder_DragLeave"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="Playlists">
+              <ListBox.ItemContainerStyle>
+                <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                  <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                  <Setter Property="Padding" Value="9,6"/>
+                  <Setter Property="Margin" Value="3,2"/>
+                </Style>
+              </ListBox.ItemContainerStyle>
+              <ListBox.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="&#xE712;" Style="{StaticResource IconButton}" Tag="{Binding}"
+                            ToolTip="Playlist options" AutomationProperties.Name="Playlist options" Click="PlaylistMenu_Click"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                      <TextBlock Text="{Binding Summary}" FontSize="11" Foreground="{DynamicResource Muted}" Margin="0,3,0,0"/>
+                    </StackPanel>
+                  </DockPanel>
+                </DataTemplate>
+              </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Text="No playlists yet.&#x0a;Use + to create your first list." TextAlignment="Center"
+                       Foreground="{DynamicResource Muted}" VerticalAlignment="Center" IsHitTestVisible="False">
+              <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                  <Setter Property="Visibility" Value="Collapsed"/>
+                  <Style.Triggers><DataTrigger Binding="{Binding Playlists.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                </Style>
+              </TextBlock.Style>
+            </TextBlock>
+          </Grid>
+        </DockPanel>
+      </Border>
+      <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" Background="Transparent"/>
+      <Grid Grid.Column="2">
+        <Grid.RowDefinitions>
+          <RowDefinition x:Name="FilePanelRow" Height="3*" MinHeight="170"/>
+          <RowDefinition x:Name="InfoDividerRow" Height="7"/>
+          <RowDefinition x:Name="InfoPanelRow" Height="2*" MinHeight="270"/>
+        </Grid.RowDefinitions>
+        <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1">
+          <DockPanel>
+            <Border DockPanel.Dock="Top" Background="{DynamicResource HeaderBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,0,0,1">
+              <DockPanel Margin="12,5">
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                  <Button Content="&#xE710;" Style="{StaticResource IconButton}" Click="AddFiles_Click"
+                          IsEnabled="{Binding HasPlaylist}" ToolTip="Add files (Ctrl+O)" AutomationProperties.Name="Add files"/>
+                  <Button Content="&#xE70F;" Style="{StaticResource IconButton}" Click="EditFiles_Click"
+                          IsEnabled="{Binding CanEditFiles}" ToolTip="Edit selected audio files" AutomationProperties.Name="Edit selected files"/>
+                  <Button Content="&#xE72C;" Style="{StaticResource IconButton}" Click="FetchPlaylist_Click"
+                          IsEnabled="{Binding HasPlaylist}" ToolTip="Fetch confident matches for this playlist" AutomationProperties.Name="Fetch playlist properties"/>
+                </StackPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding SelectedPlaylist.Summary}" Foreground="{DynamicResource Muted}"
+                           VerticalAlignment="Center" Margin="12,0"/>
+                <TextBlock Text="{Binding PlaylistHeading}" FontSize="16" FontWeight="SemiBold"
+                           VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
+            </Border>
+            <Grid AllowDrop="True" DragOver="Files_DragOver" Drop="Files_Drop">
+              <DataGrid x:Name="FileGrid" ItemsSource="{Binding SelectedPlaylist.Tracks}" SelectedItem="{Binding SelectedTrack}"
+                        SelectionChanged="File_SelectionChanged" MouseDoubleClick="File_DoubleClick"
+                        AllowDrop="True" PreviewMouseLeftButtonDown="Reorder_MouseDown" PreviewMouseMove="Reorder_MouseMove"
+                        PreviewMouseLeftButtonUp="Reorder_MouseUp" DragOver="Reorder_DragOver" Drop="Reorder_Drop"
+                        DragLeave="Reorder_DragLeave"
+                        PreviewMouseRightButtonDown="File_RightClick" ContextMenuOpening="FileMenu_Opening" AutomationProperties.Name="Playlist files">
+                <DataGrid.ContextMenu>
+                  <ContextMenu>
+                    <MenuItem Header="_Play" Click="PlaySelected_Click"/>
+                    <MenuItem Header="Open in _WinSap" Click="OpenWinsap_Click"/>
+                    <MenuItem Header="Show in _Explorer" Click="ShowFile_Click"/>
+                    <MenuItem Header="_Edit file properties..." Click="EditFiles_Click"/>
+                    <MenuItem Header="_Fetch property..." Click="FetchProperty_Click"/>
+                    <Separator/>
+                    <MenuItem Header="Move _up" Click="MoveUp_Click"/>
+                    <MenuItem Header="Move _down" Click="MoveDown_Click"/>
+                    <MenuItem Header="_Remove selected from playlist" Click="RemoveSelected_Click"/>
+                  </ContextMenu>
+                </DataGrid.ContextMenu>
+                <DataGrid.RowStyle>
+                  <Style TargetType="DataGridRow" BasedOn="{StaticResource {x:Type DataGridRow}}">
+                    <Setter Property="ToolTip" Value="{Binding FilePath}"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding IsPlaying}" Value="True">
+                        <Setter Property="FontWeight" Value="Bold"/>
+                        <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+                      </DataTrigger>
+                      <DataTrigger Binding="{Binding Issue}" Value="">
+                        <Setter Property="ToolTip" Value="{Binding FilePath}"/>
+                      </DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </DataGrid.RowStyle>
+                <DataGrid.Columns>
+                  <DataGridTextColumn Header="#" Binding="{Binding Sequence}" Width="44" CanUserSort="False"/>
+                  <DataGridTextColumn Header="File name" Binding="{Binding FileName}" Width="2*" MinWidth="155"/>
+                  <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="*" MinWidth="100"/>
+                  <DataGridTextColumn Header="Artist" Binding="{Binding Artist}" Width="*" MinWidth="90"/>
+                  <DataGridTextColumn Header="Length" Binding="{Binding DurationText}" SortMemberPath="DurationSeconds" Width="75"/>
+                  <DataGridTextColumn Header="Album" Binding="{Binding Album}" Width="*" MinWidth="90"/>
+                  <DataGridTextColumn Header="Type" Binding="{Binding Format}" Width="62"/>
+                  <DataGridTemplateColumn Width="44" CanUserResize="False">
+                    <DataGridTemplateColumn.CellTemplate>
+                      <DataTemplate>
+                        <Button Content="&#xE74D;" Style="{StaticResource IconButton}" Tag="{Binding}" Click="RemoveTrack_Click"
+                                ToolTip="Remove from playlist (does not delete the file)" AutomationProperties.Name="Remove file"/>
+                      </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                  </DataGridTemplateColumn>
+                </DataGrid.Columns>
+              </DataGrid>
+              <TextBlock Text="Drop audio files here or use + to add files.&#x0a;Double-click a row to play."
+                         TextAlignment="Center" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
+                         IsHitTestVisible="False">
+                <TextBlock.Style>
+                  <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                    <Style.Triggers>
+                      <DataTrigger Binding="{Binding SelectedPlaylist.Tracks.Count}" Value="0"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                      <DataTrigger Binding="{Binding HasPlaylist}" Value="False"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                    </Style.Triggers>
+                  </Style>
+                </TextBlock.Style>
+              </TextBlock>
+            </Grid>
+          </DockPanel>
+        </Border>
+        <GridSplitter x:Name="InfoDivider" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center" Background="Transparent"/>
+        <Border Grid.Row="2" x:Name="InfoPanel" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="1"
+                SizeChanged="Panels_SizeChanged">
+          <DockPanel>
+            <Border DockPanel.Dock="Bottom" x:Name="PlaybackControls" Background="{DynamicResource HeaderBackground}" BorderBrush="{DynamicResource PanelBorder}" BorderThickness="0,1,0,0" Padding="10,8">
+              <StackPanel>
+                <DockPanel Margin="0,0,0,4">
+                  <Button DockPanel.Dock="Right" x:Name="InfoButton" Content="&#xE70D;" Style="{StaticResource IconButton}"
+                          MinHeight="0" Padding="5,0" Margin="8,0,0,0" Click="Info_Click"
+                          ToolTip="Hide file information" AutomationProperties.Name="Hide file information"/>
+                  <TextBlock DockPanel.Dock="Right" Text="{Binding PlaybackState}" Foreground="{DynamicResource Muted}" Margin="12,0,0,0"
+                             VerticalAlignment="Center"/>
+                  <Button x:Name="NowPlayingButton" Click="NowPlaying_Click" IsEnabled="{Binding CanShowPlayingTrack}"
+                          ToolTip="Select the playing file and show its information and lyrics" AutomationProperties.Name="Show playing file"
+                          Background="Transparent" BorderThickness="0" Padding="0" Margin="0" MinHeight="0"
+                          HorizontalContentAlignment="Left" Cursor="Hand">
+                    <TextBlock Text="{Binding NowPlaying}" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
+                  </Button>
+                </DockPanel>
+                <DockPanel>
+                  <TextBlock DockPanel.Dock="Right" x:Name="TimeDisplay" Text="0:00 / 0:00" Width="130"
+                             TextAlignment="Right" VerticalAlignment="Center" FontFamily="Consolas" Margin="10,0,0,0"/>
+                  <Slider x:Name="PositionSlider" Minimum="0" Maximum="1"
+                          ValueChanged="Position_Changed" PreviewMouseLeftButtonDown="Position_Down"
+                          PreviewMouseLeftButtonUp="Position_Up" LostMouseCapture="Position_LostCapture"
+                          PreviewMouseMove="Position_Move"
+                          AutomationProperties.Name="Playback position" ToolTip="Seek within the playing track" IsEnabled="False"/>
+                </DockPanel>
+                <DockPanel LastChildFill="False" Margin="0,4,0,0">
+                  <ComboBox DockPanel.Dock="Right" x:Name="ModeBox" ItemsSource="{Binding ModeChoices}" DisplayMemberPath="Label"
+                            SelectedValuePath="Mode" SelectedValue="{Binding Settings.Mode}" Width="136"
+                            SelectionChanged="Mode_Changed" ToolTip="{Binding SelectedItem.Description, RelativeSource={RelativeSource Self}}"
+                            AutomationProperties.Name="Playback mode" Margin="8,0,0,0">
+                    <ComboBox.ItemContainerStyle>
+                      <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+                        <Setter Property="ToolTip" Value="{Binding Description}"/>
+                      </Style>
+                    </ComboBox.ItemContainerStyle>
+                  </ComboBox>
+                  <TextBlock DockPanel.Dock="Right" x:Name="VolumeText" Text="75%" Width="35" TextAlignment="Right" VerticalAlignment="Center"/>
+                  <Slider DockPanel.Dock="Right" x:Name="VolumeSlider" Width="85" Minimum="0" Maximum="1"
+                          SmallChange="0.05" LargeChange="0.1" ValueChanged="Volume_Changed" VerticalAlignment="Center"
+                          AutomationProperties.Name="Volume" ToolTip="Volume"/>
+                  <Button DockPanel.Dock="Right" x:Name="MuteButton" Content="&#xE767;" Style="{StaticResource TransportButton}"
+                          ToolTip="Mute / restore volume" AutomationProperties.Name="Mute" Click="Mute_Click"/>
+                  <Button Content="&#xE892;" Style="{StaticResource TransportButton}" Click="Previous_Click" ToolTip="Previous track (Ctrl+Left)" AutomationProperties.Name="Previous track"/>
+                  <Button Content="&#xEB9E;" Style="{StaticResource TransportButton}" Click="Back_Click" ToolTip="Back 5 seconds" AutomationProperties.Name="Rewind"/>
+                  <Button Content="&#xE71A;" Style="{StaticResource TransportButton}" Click="Stop_Click" ToolTip="Stop" AutomationProperties.Name="Stop"/>
+                  <Button x:Name="PlayButton" Content="&#xE768;" Style="{StaticResource TransportButton}" Click="PlayPause_Click"
+                          ToolTip="Play / Pause (Space)" AutomationProperties.Name="Play pause"/>
+                  <Button Content="&#xEB9D;" Style="{StaticResource TransportButton}" Click="Forward_Click" ToolTip="Forward 5 seconds" AutomationProperties.Name="Fast forward"/>
+                  <Button Content="&#xE893;" Style="{StaticResource TransportButton}" Click="Next_Click" ToolTip="Next track (Ctrl+Right)" AutomationProperties.Name="Next track"/>
+                </DockPanel>
+              </StackPanel>
+            </Border>
+            <ScrollViewer x:Name="InfoDetails" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="14">
+              <Grid x:Name="InfoLayout" VerticalAlignment="Top">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Grid x:Name="MetadataPanel" Grid.ColumnSpan="2" VerticalAlignment="Top">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <Border x:Name="CoverFrame" Width="{Binding ActualHeight, ElementName=InfoLines}"
+                        Height="{Binding ActualHeight, ElementName=InfoLines}" Margin="0,0,14,0"
+                        VerticalAlignment="Top" Background="{DynamicResource HeaderBackground}">
+                  <Border.Style>
+                    <Style TargetType="Border">
+                      <Setter Property="Visibility" Value="Visible"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding CoverArt}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers>
+                    </Style>
+                  </Border.Style>
+                  <Image x:Name="CoverImage" Source="{Binding CoverArt}" Stretch="UniformToFill" ClipToBounds="True"
+                         AutomationProperties.Name="Embedded cover art"/>
+                </Border>
+                <StackPanel Grid.Column="1" x:Name="InfoLines">
+                  <TextBlock Text="{Binding InfoTitle}" ToolTip="{Binding InfoTitle}" FontSize="19" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding InfoArtistAlbum}" ToolTip="{Binding InfoArtistAlbum}" Foreground="{DynamicResource Muted}"
+                             MinHeight="18" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding InfoFormat}" ToolTip="{Binding InfoFormat}" Margin="0,10,0,0" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding SelectedTrack.FilePath}" ToolTip="{Binding SelectedTrack.FilePath}"
+                             Foreground="{DynamicResource Muted}" MinHeight="18" Margin="0,7,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding SelectedTrack.Issue}" Foreground="{DynamicResource Error}" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                </Grid>
+                <StackPanel x:Name="LyricsPanel" Grid.Row="1" Grid.ColumnSpan="2" Margin="0,12,0,0">
+                  <StackPanel.Style>
+                    <Style TargetType="StackPanel">
+                      <Setter Property="Visibility" Value="Collapsed"/>
+                      <Style.Triggers><DataTrigger Binding="{Binding AreLyricsVisible}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
+                    </Style>
+                  </StackPanel.Style>
+                  <ListBox x:Name="LyricsList" ItemsSource="{Binding CurrentLyrics.Lines}" Height="110" BorderThickness="0"
+                           Background="Transparent" Foreground="{DynamicResource Text}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                           ScrollViewer.VerticalScrollBarVisibility="Auto" VirtualizingPanel.IsVirtualizing="True"
+                           VirtualizingPanel.ScrollUnit="Pixel" AutomationProperties.Name="Lyrics" ToolTip="{Binding CurrentLyrics.Source}"
+                           SizeChanged="Lyrics_SizeChanged">
+                    <ListBox.ItemContainerStyle>
+                      <Style TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                        <Setter Property="Padding" Value="5,5"/>
+                        <Setter Property="Margin" Value="0"/>
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource AccentText}"/>
+                            <Setter Property="FontWeight" Value="Bold"/>
+                          </DataTrigger>
+                          <Trigger Property="IsSelected" Value="True"><Setter Property="Background" Value="Transparent"/></Trigger>
+                          <Trigger Property="IsMouseOver" Value="True"><Setter Property="Background" Value="Transparent"/></Trigger>
+                        </Style.Triggers>
+                      </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Text}" TextWrapping="Wrap" MinHeight="18"/></DataTemplate></ListBox.ItemTemplate>
+                  </ListBox>
+                </StackPanel>
+              </Grid>
+            </ScrollViewer>
+          </DockPanel>
+        </Border>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</Window>

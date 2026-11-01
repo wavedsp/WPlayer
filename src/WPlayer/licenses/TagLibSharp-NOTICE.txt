@@ -1,0 +1,13 @@
+TagLibSharp 2.3.0
+Library for reading and writing metadata in media files.
+
+Copyright (c) 2006-2007 Brian Nickel.
+Copyright (c) 2009-2020 Other contributors.
+Authors include Brian Nickel, Gabriel Burt and Stephen Shaw.
+
+Distributed as an unmodified, dynamically loaded library under LGPL-2.1-only.
+The license is included in TagLibSharp-LGPL-2.1.txt.
+
+Project and source code: https://github.com/mono/taglib-sharp
+Versioned package: https://www.nuget.org/packages/TagLibSharp/2.3.0
+WPlayer uses this library for metadata, not audio decoding or playback.
