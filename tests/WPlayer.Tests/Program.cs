@@ -130,6 +130,7 @@ internal static partial class Program
                 await TestAppearanceAndArtworkAsync();
                 await TestWindowLayoutAsync();
                 await TestLyricsAndRememberedTrackAsync();
+                await TestPlaylistMemoryAsync();
                 await TestUiAsync();
                 await TestWinsapHandoffAsync();
             }
@@ -1030,11 +1031,16 @@ internal static partial class Program
         await previous;
         Check(!reopened.HasLyrics, "Late lyric load cannot replace a newer selection");
         reopened.Close();
+        var browsedAgain = new MainWindow(new LibraryStore(store.Root));
+        browsedAgain.Show();
+        Check(browsedAgain.SelectedTrack?.Id == playlist.Tracks[1].Id, "Restart restores the playlist's last selected file");
+        browsedAgain.Close();
         playlist.Tracks.RemoveAt(2);
+        playlist.Tracks.RemoveAt(1);
         store.Save(playlist);
         var removed = new MainWindow(new LibraryStore(store.Root));
         removed.Show();
-        Check(removed.SelectedTrack?.Id == playlist.Tracks[0].Id, "Removed last-played track falls back to the first remaining entry");
+        Check(removed.SelectedTrack?.Id == playlist.Tracks[0].Id, "Removed remembered track falls back to the first remaining entry");
         removed.Close();
         Console.WriteLine("Embedded MP3/WMA and sidecar lyrics, synchronized scrolling, responsive/minimum layout and last played track passed.");
     }

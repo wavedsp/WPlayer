@@ -31,6 +31,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     private bool ready;
     private bool seeking;
     private bool updatingPosition;
+    private bool resuming;
     private double expandedFilePanelFraction = 0.6;
     private double unmutedVolume = 0.75;
     private CancellationTokenSource? artworkCancellation;
@@ -72,6 +73,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             selectedTrack = value;
             Changed();
             RefreshInfo();
+            RememberSelection(value);
             ArtworkLoading = LoadArtworkAsync(value);
             LyricsLoading = LoadLyricsAsync(value);
         }
@@ -129,7 +131,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         VolumeSlider.Value = Settings.Volume;
         VolumeText.Text = $"{Settings.Volume:P0}";
         MuteButton.Content = Settings.Volume == 0 ? "\uE74F" : "\uE767";
-        playback.Changed += (_, _) => UpdatePlayback();
+        playback.Changed += (_, _) => {
+            RememberPlayingPosition();
+            SaveSoon();
+            UpdatePlayback();
+        };
         playback.Warning += (_, message) => Status = message;
         playback.Ended += Playback_Ended;
         playback.Failed += (_, message) => {
@@ -339,6 +345,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
                 order.Reset();
             }
             Playlists.Remove(playlist);
+            Settings.Forget(playlist.Id);
             Settings.PlaylistOrder = Playlists.Select(p => p.Id).ToList();
             SaveSoon();
             if (SelectedPlaylist is null || SelectedPlaylist == playlist) SelectedPlaylist = Playlists.FirstOrDefault();
@@ -352,6 +359,11 @@ public partial class MainWindow : Window, INotifyPropertyChanged
     {
         if (!ready) return;
         SelectedTrack = RememberedTrack();
+        if (SelectedTrack is { } track) {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => {
+                if (SelectedTrack == track && !lifetime.IsCancellationRequested) FileGrid.ScrollIntoView(track);
+            });
+        }
         Settings.SelectedPlaylist = SelectedPlaylist?.Id;
         SaveSoon();
     }
@@ -362,10 +374,31 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         Changed(nameof(CanEditFiles));
     }
 
-    private Track? RememberedTrack() =>
-        (SelectedPlaylist?.Id == Settings.LastPlayedPlaylist
-            ? SelectedPlaylist?.Tracks.FirstOrDefault(t => t.Id == Settings.LastPlayedTrack) : null) ??
-        SelectedPlaylist?.Tracks.FirstOrDefault();
+    // The playlist's remembered selection; older settings only know the last played track.
+    private Track? RememberedTrack()
+    {
+        if (SelectedPlaylist is not { } playlist) return null;
+        Guid? id = Settings.Recall(playlist.Id)?.Track ??
+            (playlist.Id == Settings.LastPlayedPlaylist ? Settings.LastPlayedTrack : null);
+        return playlist.Tracks.FirstOrDefault(t => t.Id == id) ?? playlist.Tracks.FirstOrDefault();
+    }
+
+    private void RememberSelection(Track? track)
+    {
+        if (!ready || track is null || SelectedPlaylist is not { } playlist || !playlist.Tracks.Contains(track)) return;
+        PlaylistMemory? memory = Settings.Recall(playlist.Id);
+        double position = playback.Current == track && !playback.IsOpening && !resuming ? playback.Position :
+            memory?.Track == track.Id ? memory.Position : 0;
+        Settings.Remember(playlist.Id, track.Id, position);
+        SaveSoon();
+    }
+
+    // Keeps the playing playlist's memory at the current position while it still refers to the playing track.
+    private void RememberPlayingPosition()
+    {
+        if (resuming || playback.IsOpening || playback.Current is not { } track || playingPlaylist is not { } playlist) return;
+        if (Settings.Recall(playlist.Id) is { } memory && memory.Track == track.Id) memory.Position = playback.Position;
+    }
 
     private void Panels_SizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -556,20 +589,38 @@ public partial class MainWindow : Window, INotifyPropertyChanged
         if (SelectedTrack is { } track) await PlayAsync(track, SelectedPlaylist);
     }
 
-    private async Task PlayAsync(Track track, Playlist? playlist, bool recordSelection = true)
+    private async Task PlayAsync(Track track, Playlist? playlist, bool recordSelection = true, bool resume = true)
     {
         if (playlist is null) return;
+        RememberPlayingPosition();
+        // User-started playback of a playlist's remembered track continues where it was left; replaying the open file restarts it.
+        double start = resume && playback.Current != track && Settings.Recall(playlist.Id) is { } memory &&
+            memory.Track == track.Id ? memory.Position : 0;
         if (playingPlaylist != playlist) {
             order.Reset();
         }
         playingPlaylist = playlist;
         if (recordSelection) order.Select(track.Id);
-        await playback.OpenAsync(track, Settings);
+        Settings.Remember(playlist.Id, track.Id, start);
+        resuming = true;
+        try {
+            await playback.OpenAsync(track, Settings, autoPlay: start <= 0);
+            if (start > 0 && playback.Current == track && !playback.IsOpening) {
+                if (start < playback.Duration - 0.5) playback.Seek(start);
+                else start = 0;
+                playback.Toggle();
+            }
+        }
+        finally {
+            resuming = false;
+        }
         if (playback.Current == track) {
             Settings.LastPlayedPlaylist = playlist.Id;
             Settings.LastPlayedTrack = track.Id;
+            RememberPlayingPosition();
             SaveSoon();
-            Status = $"{(playback.IsOpening ? "Opening" : "Playing")} {track.FileName}";
+            Status = start > 0 ? $"Resuming {track.FileName} at {TimeText.Format(start)}"
+                : $"{(playback.IsOpening ? "Opening" : "Playing")} {track.FileName}";
         }
         UpdatePlayback();
     }
@@ -621,7 +672,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             SelectedTrack = track;
             FileGrid.ScrollIntoView(track);
         }
-        await PlayAsync(track, playlist, recordSelection: false);
+        await PlayAsync(track, playlist, recordSelection: false, resume: false);
     }
 
     private void UpdatePlayback()
@@ -653,6 +704,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
 
     private void UpdatePosition()
     {
+        RememberPlayingPosition();
         UpdateLyrics();
         if (seeking) return;
         updatingPosition = true;
@@ -853,6 +905,7 @@ public partial class MainWindow : Window, INotifyPropertyChanged
             return;
         }
         settingsTimer.Stop();
+        RememberPlayingPosition();
         if (!Safe(() => {
             if (IsLoaded) {
                 Settings.Layout = WindowLayout.Capture(this, PlaylistColumn.ActualWidth,

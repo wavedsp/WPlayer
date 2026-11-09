@@ -41,12 +41,10 @@ Var Elevated
 Var CustomDirectory
 Var AllUsersRadio
 Var CurrentUserRadio
-Var SkipRuntime
-Var RuntimeFound
 
 !define MUI_ABORTWARNING
 !define MUI_LICENSEPAGE_TEXT_BOTTOM "WinSap and WPlayer use the MIT license. Bundled third-party components retain their separate licenses and notices."
-!define MUI_FINISHPAGE_TEXT "WinSap and WPlayer are installed in separate subfolders. WPlayer uses the shared .NET ${RUNTIME_LABEL} Desktop Runtime, which setup installs for all users when it is missing.$\r$\n$\r$\nDesktop and Start menu shortcuts are ready. Your playlists, settings and audio files are not changed by installation or uninstallation."
+!define MUI_FINISHPAGE_TEXT "WinSap and WPlayer are installed in separate subfolders. Both are native applications and need no separate runtime.$\r$\n$\r$\nDesktop and Start menu shortcuts are ready. Your playlists, settings and audio files are not changed by installation or uninstallation."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_LICENSE "${PAYLOAD}\LICENSE"
 Page custom ScopePage ScopeLeave
@@ -89,12 +87,6 @@ Function .onInit
   ${IfNot} ${Errors}
     StrCpy $Scope "AllUsers"
     StrCpy $ForcedScope "1"
-  ${EndIf}
-  StrCpy $SkipRuntime "0"
-  ClearErrors
-  ${GetOptions} $0 "/NORUNTIME" $1
-  ${IfNot} ${Errors}
-    StrCpy $SkipRuntime "1"
   ${EndIf}
   SetRegView 64
   Call SetScope
@@ -159,9 +151,6 @@ Function EnsureElevation
     IfSilent elevation_silent
     ClearErrors
     StrCpy $0 "/ALLUSERS"
-    ${If} $SkipRuntime == "1"
-      StrCpy $0 "$0 /NORUNTIME"
-    ${EndIf}
     ${If} $CustomDirectory == "1"
       StrCpy $0 "$0 /D=$INSTDIR"
     ${EndIf}
@@ -190,68 +179,6 @@ Function .onVerifyInstDir
   ${EndIf}
 FunctionEnd
 
-; The .NET host locates the shared runtime through the 32-bit registry view, then falls back to Program Files.
-Function FindDesktopRuntime
-  StrCpy $RuntimeFound "0"
-  SetRegView 32
-  ReadRegStr $5 HKLM "SOFTWARE\dotnet\Setup\InstalledVersions\x64" "InstallLocation"
-  SetRegView 64
-  ${If} $5 == ""
-    StrCpy $5 "$PROGRAMFILES64\dotnet"
-  ${EndIf}
-  StrCpy $6 $5 1 -1
-  ${If} $6 == "\"
-    StrCpy $5 $5 -1
-  ${EndIf}
-  ClearErrors
-  FindFirst $6 $7 "$5\shared\Microsoft.WindowsDesktop.App\${RUNTIME_LABEL}.*"
-  ${DoWhile} $7 != ""
-    ${If} ${FileExists} "$5\shared\Microsoft.WindowsDesktop.App\$7\PresentationFramework.dll"
-    ${AndIf} ${FileExists} "$5\shared\Microsoft.NETCore.App\$7\coreclr.dll"
-      StrCpy $RuntimeFound "1"
-      ${Break}
-    ${EndIf}
-    FindNext $6 $7
-  ${Loop}
-  FindClose $6
-  ClearErrors
-FunctionEnd
-
-Function EnsureDesktopRuntime
-  Call FindDesktopRuntime
-  ${If} $RuntimeFound == "1"
-    DetailPrint "Using the installed .NET ${RUNTIME_LABEL} Desktop Runtime in $5."
-    Return
-  ${EndIf}
-  ${If} $SkipRuntime == "1"
-    DetailPrint "The .NET ${RUNTIME_LABEL} Desktop Runtime is not installed machine-wide; skipped by /NORUNTIME."
-    Return
-  ${EndIf}
-  DetailPrint "Installing the .NET ${RUNTIME_VERSION} Desktop Runtime for all users..."
-  InitPluginsDir
-  SetOutPath "$PLUGINSDIR"
-  File "/oname=$PLUGINSDIR\windowsdesktop-runtime-win-x64.exe" "${PAYLOAD}\.prerequisites\windowsdesktop-runtime-win-x64.exe"
-  StrCpy $0 ""
-  ClearErrors
-  ${If} $Elevated == "Admin"
-    ExecWait '"$PLUGINSDIR\windowsdesktop-runtime-win-x64.exe" /install /quiet /norestart' $0
-  ${Else}
-    ExecShellWait "runas" "$PLUGINSDIR\windowsdesktop-runtime-win-x64.exe" "/install /quiet /norestart"
-  ${EndIf}
-  ClearErrors
-  Delete "$PLUGINSDIR\windowsdesktop-runtime-win-x64.exe"
-  ${If} $0 == "3010"
-    SetRebootFlag true
-  ${EndIf}
-  Call FindDesktopRuntime
-  ${If} $RuntimeFound != "1"
-    MessageBox MB_OK|MB_ICONSTOP "The .NET ${RUNTIME_LABEL} Desktop Runtime (x64) could not be installed. Install it from https://dotnet.microsoft.com/download/dotnet/${RUNTIME_LABEL} and run setup again." /SD IDOK
-    SetErrorLevel 1603
-    Abort
-  ${EndIf}
-  DetailPrint "Installed the .NET ${RUNTIME_LABEL} Desktop Runtime in $5."
-FunctionEnd
-
 Section "WinSap and WPlayer"
   Call EnsureElevation
   Call .onVerifyInstDir
@@ -263,7 +190,6 @@ Section "WinSap and WPlayer"
     Abort
   ${EndIf}
   !include "${PAYLOAD}\.prerequisites\check-files.nsh"
-  Call EnsureDesktopRuntime
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   WriteINIStr "$INSTDIR\install-mode.ini" "WaveDSP" "ProductKey" "${PRODUCT_KEY}"
@@ -282,7 +208,7 @@ Section "WinSap and WPlayer"
   CreateShortcut "$DESKTOP\${PRODUCT_NAME} - WPlayer.lnk" "$INSTDIR\WPlayer\wplayer.exe" "" "$INSTDIR\WPlayer\${WPLAYER_SHELL_ICON}" 0
   CreateShortcut "$SMPROGRAMS\${PRODUCT_NAME}\WPlayer.lnk" "$INSTDIR\WPlayer\wplayer.exe" "" "$INSTDIR\WPlayer\${WPLAYER_SHELL_ICON}" 0
   CreateShortcut "$SMPROGRAMS\${PRODUCT_NAME}\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
-  WriteRegStr SHCTX "${UNINSTALL_KEY}" "DisplayName" "WaveDsp Audio (WPlayer and WinSap)"
+  WriteRegStr SHCTX "${UNINSTALL_KEY}" "DisplayName" "WaveDSP Audio (WPlayer and WinSap)"
   WriteRegStr SHCTX "${UNINSTALL_KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr SHCTX "${UNINSTALL_KEY}" "Publisher" "Tian Wang"
   WriteRegStr SHCTX "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"

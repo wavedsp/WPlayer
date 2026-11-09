@@ -1,0 +1,22 @@
+TagLib 2.3.2
+Library for reading and editing the metadata of audio formats.
+
+Copyright (C) 2002-2026 Scott Wheeler, Lukas Lalinsky, Tsuda Kageyu,
+Stephen F. Booth, Urs Fleisch and the other TagLib authors.
+
+Distributed as an unmodified, dynamically loaded library (tag.dll) under
+LGPL-2.1-only (TagLib is dual-licensed LGPL-2.1 / MPL-1.1; WPlayer uses it
+under the LGPL). The license is included in TagLib-LGPL-2.1.txt.
+You may replace tag.dll with your own build of the same TagLib version.
+
+Project and source code: https://github.com/taglib/taglib
+Release source archive: https://github.com/taglib/taglib/releases/download/v2.3.2/taglib-2.3.2.tar.gz
+Build settings: native-dependencies.json and get-dependencies.ps1 in the
+WPlayer source tree (BUILD_SHARED_LIBS=ON, static CRT,
+WITH_ZLIB=OFF).
+
+tag.dll is compiled with utfcpp 4.2.1 (header-only, Boost Software
+License 1.0, utfcpp-LICENSE.txt): https://github.com/nemtrif/utfcpp
+
+WPlayer uses TagLib for metadata, embedded lyrics and pictures, not audio
+decoding or playback.

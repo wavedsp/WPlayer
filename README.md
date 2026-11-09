@@ -1,9 +1,21 @@
 # WPlayer
 
-A Windows playlist player for listening tests, with a traditional desktop layout
-similar to WinSap. WPF provides the UI; a native C++ streaming engine handles
-audio through Windows codecs and WASAPI, with no third-party audio engine.
-The bundled TagLibSharp library is used only for metadata reading and editing.
+A playlist-focused audio player for Windows, with a traditional desktop layout
+similar to WinSap. WPlayer 2.0 is a native Win32 C++20 application: Direct2D and
+DirectWrite draw the UI, and a native C++ streaming engine handles audio through
+Windows codecs and WASAPI, with no third-party audio engine. It needs no .NET
+runtime and starts directly. The separate TagLib `tag.dll` is used only for
+metadata reading and editing.
+
+WPlayer 2.0 reads and writes the same `%USERPROFILE%\.wplayer` library as 1.x:
+the `*.playlist.json` files and `settings.json` keep their field names and
+meanings, so 1.x and 2.0 can be used alternately on the same data. Settings
+fields that 2.0 does not know are preserved when it saves.
+
+The 1.x WPF sources (`src\WPlayer`) and their test project (`tests\WPlayer.Tests`)
+remain in the tree as the behavioral reference for the port. They are no longer
+built or shipped; `src\WPlayer\wplayer.svg` and `tools\generate-icon.ps1` remain
+the icon sources.
 
 ## License
 
@@ -11,74 +23,62 @@ WPlayer's own code is distributed under the **MIT License**, like WinSap.
 See `LICENSE`, also included beside the executable in build and published output.
 
 Third-party components retain their own licenses; WPlayer's MIT license does not
-relicense them. TagLibSharp 2.3.0 is **LGPL-2.1-only**, supplied as a separate,
-unmodified `TagLibSharp.dll`. Its license, attribution and source/package locations
-are in `licenses\TagLibSharp-LGPL-2.1.txt` and `licenses\TagLibSharp-NOTICE.txt`.
-Keep these notices and observe the LGPL distribution requirements when
-redistributing the library. WPlayer uses the separately installed Microsoft .NET
-Desktop Runtime under its own license; no .NET runtime files are bundled.
+relicense them. TagLib 2.3.2 is **LGPL-2.1** (or MPL-1.1), supplied as a separate,
+unmodified `tag.dll` built from the pinned upstream release; WPlayer links to it
+dynamically, so it can be replaced with a compatible build. Its license,
+attribution and source locations are in `licenses\TagLib-LGPL-2.1.txt` and
+`licenses\TagLib-NOTICE.txt`; the header-only utfcpp library used to build it is
+covered by `licenses\utfcpp-LICENSE.txt`. `licenses\native-dependencies.json`
+records the exact source URLs and SHA-256 hashes. Keep these notices and observe
+the LGPL distribution requirements when redistributing the library.
 
 ## Run and build
 
 Launch `bin\wplayer.exe`. Copy the **entire `bin` folder** when moving WPlayer
-to another computer, not just its EXE and DLL. WPlayer is framework-dependent:
-it runs on the shared, machine-wide **x64 .NET 10 Desktop Runtime**, which the
-installer adds only when no .NET 10 Desktop Runtime is installed. To run the
-portable `bin` folder elsewhere, install that runtime from
-https://dotnet.microsoft.com/download/dotnet/10.0 first.
-Requires x64 Windows 10/11. Keep `wplayer_native.dll`, `TagLibSharp.dll` and the
-`licenses` folder with the executable.
-Building requires the .NET 10 SDK
-and Visual Studio 2022 or Build Tools with **Desktop development with C++**
-(MSVC v143 and a Windows SDK). To edit the WPF UI, use a Visual Studio version
-supporting .NET 10 with the .NET desktop development workload. The managed project builds the native
-DLL automatically.
-Windows N editions need the Windows Media Feature Pack for the native codecs.
+to another computer: keep `tag.dll`, `wplayer.ico`, `LICENSE` and the `licenses`
+folder with the executable. WPlayer uses a statically linked C++ runtime, so no
+.NET or Visual C++ runtime installation is needed.
+Requires x64 Windows 10/11. Windows N editions need the Windows Media Feature
+Pack for the native codecs.
+
+Building requires Visual Studio 2022 or Build Tools with **Desktop development
+with C++** (MSVC v143, a Windows SDK and its bundled CMake). No .NET SDK is
+needed. `build.ps1` first runs `get-dependencies.ps1`, which downloads the TagLib
+2.3.2 and utfcpp 4.2.1 source archives pinned in `native-dependencies.json`,
+verifies their SHA-256 hashes, and builds `tag.dll` once into the git-ignored
+`native\` folder. CMake then builds into the git-ignored `out\` folder.
+
+```powershell
+.\build.ps1                  # Release build in out\Release
+.\build.ps1 -Test            # Build and run the native ctest suites
+.\build.ps1 -Publish         # Stage wplayer.exe, tag.dll, icon and licenses in bin
+.\build.ps1 -Portable        # Compatibility alias for -Publish
+.\build.ps1 -Configuration Debug -Test
+```
+
+`-Publish` empties `bin` first, so files from a 1.x publish (`wplayer.dll`,
+`TagLibSharp.dll`, runtime files) never remain beside the native executable,
+and it fails if any .NET file is found. Open the `wplayer` folder in Visual
+Studio (CMake) to edit and debug, or run the tests directly with
+`ctest --test-dir out -C Release --output-on-failure`.
 
 The application icon keeps WinSap's red waveform inside a single four-color
 ring, with equal green, light-orange, red and blue quarters and gradient lighting.
-The editable vector source is
-`src\WPlayer\wplayer.svg`. Regenerate the multi-resolution Windows icon after
-editing it with
-`powershell.exe -STA -NoProfile -File .\tools\generate-icon.ps1`.
-The generator uses Windows' built-in WPF renderer; no image editor is required.
-
-```powershell
-.\build.ps1                  # Release build
-.\build.ps1 -Test -Publish   # Tests and framework-dependent output in bin
-.\build.ps1 -Portable        # Compatibility alias for -Publish
-```
-
-For focused playback, real mouse seeking and single-instance regressions, run
-`dotnet run --project tests\WPlayer.Tests -c Release -- --playback-only`.
-On a locked or noninteractive desktop, append `--no-input` to omit physical
-mouse gestures explicitly; playback, UI position changes and single-instance
-checks still run.
-
-Publishing targets the shared .NET 10 Desktop Runtime; neither the SDK nor the
-runtime is copied into `bin`.
-WPlayer and its packages are precompiled with ReadyToRun (`PublishReadyToRun`).
-WPF does not support Native AOT, and the shared .NET and WPF framework
-assemblies are already ReadyToRun images. A self-contained build made the first
-launch after a reboot about twice as slow, because antivirus had to scan its
-private ~80 MB runtime copy; the shared runtime is scanned and cached once for
-all .NET apps. Runtime security updates come from Windows Update or the .NET
-installer, not from republishing WPlayer.
-
-Open `WPlayer.sln` in Visual Studio, or run directly:
-
-```powershell
-dotnet run --project src\WPlayer\WPlayer.csproj
-```
+The editable vector source is `src\WPlayer\wplayer.svg`. Regenerate the
+multi-resolution Windows icon after editing it with
+`powershell.exe -STA -NoProfile -File .\tools\generate-icon.ps1`, then copy
+`src\WPlayer\wplayer.ico` to `src\Win32\wplayer.ico`, which the native resource
+script embeds. The generator uses the WPF renderer built into Windows
+PowerShell; no image editor is required.
 
 ## WaveDSP Audio installer
 
-`artifacts\installer\wavedsp-audio-setup-1.0.0-x64.exe` installs both applications.
-The audio bundle contains WinSap 3.0.0 and WPlayer 1.0.0; the `wavedsp-audio`
-filename distinguishes it from a future `wavedsp-vista` image/video bundle.
-Windows Installed apps lists this bundle as **WaveDsp Audio (WPlayer and WinSap)**,
-separately from **WaveDsp WVista**. The existing registration identity is retained
-for upgrades.
+`artifacts\installer\wavedsp-audio-setup-2.0.0-x64.exe` installs both applications.
+The audio bundle contains WinSap 3.1.0 and WPlayer 2.0.0; the `wavedsp-audio`
+filename distinguishes it from the `wavedsp-vista` image/video bundle.
+Windows Installed apps lists this bundle as **WaveDSP Audio (WPlayer and WinSap)**,
+separately from **WaveDSP WVista (WinIPV and WinVMP)**. The existing registration identity is retained
+for upgrades from 1.x.
 The setup wizard defaults to **All users** at `C:\Program Files\wavedsp`
 (administrator permission required). Choose **Only me** to use
 `%LOCALAPPDATA%\Programs\wavedsp` without elevation, or select another folder.
@@ -94,23 +94,16 @@ taskbar pin still shows stale artwork after closing the app and reinstalling,
 unpin it and pin the updated Start menu shortcut once. Setup does not edit pins
 or delete Windows' icon-cache files.
 
-WPlayer needs the **x64 .NET 10 Desktop Runtime**. Setup looks for a machine-wide
-.NET 10 Desktop Runtime (through the registered .NET install location, then
-`C:\Program Files\dotnet`) and uses it if any 10.0.x version is present.
-Otherwise it runs the embedded, Microsoft-signed runtime installer for all
-users, which needs administrator permission (a UAC prompt even for **Only me**).
-`build-installer.ps1` downloads the latest .NET 10 Desktop Runtime installer
-from Microsoft's release metadata, checks its SHA-512 hash and Microsoft
-signature, and caches it in `artifacts\installer-tools\dotnet`.
-Pass `/NORUNTIME` to skip the runtime step, for example when the runtime is
-deployed separately. Uninstall leaves the shared runtime installed for other apps.
-WinSap does not require .NET; its Visual C++
-runtime DLLs are included app-locally with their redistribution notice.
+Neither application needs a separate runtime, so setup has no prerequisite step
+and downloads nothing. WPlayer is native with a static C++ runtime; WinSap's
+Visual C++ runtime DLLs are included app-locally with their redistribution
+notice. Upgrading from 1.x replaces the WPlayer files listed in the old
+installation's payload; a .NET Desktop Runtime that 1.x setup installed stays
+installed for other apps and can be removed separately.
 This build is unsigned, so Windows may show an unknown-publisher warning.
 
-Build from this repository with the .NET SDK and Visual Studio tools described
-above; the sibling `..\winsap` repository is required:
-
+Build from this repository with the Visual Studio tools described above; the
+sibling `..\winsap` repository is required.
 Keep the three independent repositories in this layout (the parent folder is
 not a combined Git repository):
 
@@ -125,7 +118,7 @@ Run from `C:\projects\wavedsp\wplayer`:
 
 ```powershell
 .\build-installer.ps1                 # Build both apps and package Release x64
-.\build-installer.ps1 -Version 1.0.1   # Set the installer version
+.\build-installer.ps1 -Version 2.0.1   # Set the installer version (must match wplayer.exe)
 .\build-installer.ps1 -SkipBuild       # Package existing bin and WinSap Release output
 ```
 
@@ -136,17 +129,17 @@ Use `-WinSapRoot` or `-CompilerPath` to override those inputs.
 
 The default WinSap path is resolved relative to this script, not the current
 working directory or an old `C:\projects\winsap` checkout. A normal installer
-build publishes this WPlayer source and builds the sibling WinSap solution,
-then packages that checkout's `bin\x64\Release\winsap.exe` and icon. Missing
-WinSap inputs fail explicitly; the script does not fall back to another copy.
+build runs `build.ps1 -Publish` and builds the sibling WinSap solution,
+then packages `bin` and that checkout's `bin\x64\Release\winsap.exe` and icon.
+Missing WinSap inputs, an incomplete `bin`, a `bin` still holding 1.x .NET
+files, or a `wplayer.exe` whose version differs from `-Version` fail explicitly.
 Use the normal build for releases. `-SkipBuild` intentionally reuses existing
 published WPlayer and WinSap binaries, which may be stale after source changes.
 
 For silent deployment, use `/S /CURRENTUSER` or run elevated with `/S /ALLUSERS`.
 An optional `/D=absolute install path` must be the last argument.
 Unelevated silent all-users installation returns
-**740**; locked or unwritable existing application files return **1618**; a
-missing runtime that could not be installed returns **1603**.
+**740**; locked or unwritable existing application files return **1618**.
 Uninstall through Windows Installed apps, the Start menu, or `Uninstall.exe`.
 Uninstall removes packaged files and shortcuts, but preserves user-added files,
 playlists, settings and audio files.
@@ -154,32 +147,31 @@ In particular, uninstall never removes or modifies `%USERPROFILE%\.wplayer`,
 `%USERPROFILE%\.wvista` or `HKCU\Software\WangTian\WinSap`.
 
 Installer verification uses unique per-user registration and shortcut names,
-checks that the wizard has no .NET prerequisite page, installs to a path containing
-spaces and Unicode, checks payload hashes and shared .NET 10 startup, and
-exercises safe uninstall:
+checks that the wizard has no prerequisite page, installs to a path containing
+spaces and Unicode, checks payload hashes, the native payload and native
+startup (no .NET runtime loaded, bundled `tag.dll`), and exercises safe uninstall:
 
 ```powershell
 $package = .\build-installer.ps1 -KeepStaging
 .\installer\test-installer.ps1 -Staging $package.Staging -Compiler $package.Compiler
 ```
 
-Run this interactive-desktop test unelevated. If no machine-wide .NET 10 Desktop
-Runtime exists, the test installs with `/NORUNTIME` and launches the apps with
-`DOTNET_ROOT` set to a per-user .NET 10 (`%USERPROFILE%\.dotnet`).
-It verifies the all-users default and elevation-required failure path without
-performing a machine-wide installation. Test artifacts and retained staging are
-reported for inspection.
+Run this interactive-desktop test unelevated. The installed WPlayer is launched
+with `USERPROFILE` pointing at a test folder, so the personal library is not
+touched. It verifies the all-users default and elevation-required failure path
+without performing a machine-wide installation. Test artifacts and retained
+staging are reported for inspection.
 
 ## Source control
 
-Commit source, project files, build/installer scripts, tests, SVG/ICO artwork,
-`LICENSE` and third-party notices. The checked-in `.gitignore` excludes `.vs`,
-all `bin`/`obj` directories, `artifacts` (including installers and downloaded
-tools), and `*.user` settings. Do not force-add these generated files.
-NuGet restores TagLibSharp and the .NET packs; the build compiles the native
-audio engine. None of their generated DLLs belongs in the source repository.
-Distribute built packages separately from source, for example as release assets.
-
+Commit source, CMake and build/installer scripts, `native-dependencies.json`,
+tests, SVG/ICO artwork, `LICENSE` and third-party notices. The checked-in
+`.gitignore` excludes `.vs`, all `bin`/`obj` directories, the CMake `out`
+folder, the downloaded and built dependencies in `native`, `artifacts`
+(including installers and downloaded tools), and `*.user` settings. Do not
+force-add these generated files. None of the generated DLLs belongs in the
+source repository. Distribute built packages separately from source, for
+example as release assets.
 ## Library and layout
 
 On startup WPlayer creates `%USERPROFILE%\.wplayer` if necessary and loads its
@@ -193,6 +185,10 @@ Settings (including the selected list, volume, mode, raw format and appearance) 
 `settings.json`. Malformed playlists are reported and left on disk.
 The last successfully played track and its playlist are remembered separately
 from browsing selections, and selected on the next launch without autoplay.
+Each playlist also remembers its own selected file and playback position (the
+200 most recently used playlists are kept in `settings.json`). Switching to
+another list and back reselects that list's file instead of the first one, and
+playing the remembered file resumes where it was left; Stop resets the position.
 If the saved entry was removed, WPlayer selects an available playlist/file instead.
 The window size, position, maximized state and both panel dividers are saved on
 exit and restored at startup. A minimized window reopens normally (or maximized
@@ -239,7 +235,7 @@ Windows' existing app-theme preference.
 Duplicate paths in one playlist are ignored. The same audio file may appear in
 different playlists. Missing or unplayable files produce visible errors; playback
 does not silently skip them. Metadata comes from Windows file properties, with
-TagLibSharp also reading WAV tags that Windows does not expose consistently.
+TagLib also reading WAV tags that Windows does not expose consistently.
 Untagged files have empty title/artist/album columns.
 
 ## Editing file properties
@@ -256,8 +252,9 @@ extension, which is preserved. RAW/PCM has no embedded tag storage, so only
 single-file renaming is available for those formats.
 
 Saving writes WAV/MP3/WMA metadata into the actual files without decoding or
-re-encoding audio. Audio payloads, embedded artwork, lyrics and unrelated tags
-are preserved. Work is prepared on temporary copies beside the originals, with
+re-encoding audio. Detected formats (FLAC, M4A and so on) can be renamed; a tag
+edit on them is reported as unsupported and leaves the file unchanged. Audio
+payloads, embedded artwork, lyrics and unrelated tags are preserved. Work is prepared on temporary copies beside the originals, with
 recovery backups retained until all affected playlists have saved successfully.
 Ordinary staging, commit or playlist-save failures roll back the operation;
 unrecoverable rollback or cleanup errors explicitly identify recovery files.
@@ -294,7 +291,7 @@ preview it. Saving lyrics explicitly replaces the destination `.lrc` sidecar;
 the optional picture checkbox explicitly replaces the front cover while preserving
 other picture types. Cancelling the dialog makes no changes.
 
-This is an independent C# implementation inspired by LXMusic's normalized-name,
+This is an independent implementation inspired by LXMusic's normalized-name,
 artist, album and duration matching, not an embedded copy of LXMusic or its
 private/encrypted music-provider integrations. LRCLIB supplies candidate metadata
 and timed/plain lyrics; MusicBrainz release search and Cover Art Archive supply
@@ -306,7 +303,7 @@ HTTPS-only, cancellable, time/size bounded, and MusicBrainz requests are spaced
 at least 1.1 seconds apart. Service errors are reported, not treated as no matches.
 Use downloaded content only where you have the necessary rights.
 
-Fetched metadata/pictures use the same TagLibSharp transaction as manual edits,
+Fetched metadata/pictures use the same TagLib transaction as manual edits,
 without decoding or re-encoding audio. Sidecar lyrics participate in staging,
 backup and rollback together with audio and playlist updates. RAW/PCM can receive
 an `.lrc` sidecar and a single-file rename, but has no embedded metadata/artwork.
@@ -328,7 +325,7 @@ File and playlist popup menus use the same palette throughout, without a separat
 light-colored icon gutter behind their labels.
 The application and taskbar icon use the WinSap flower logo with its grey
 background made transparent, packaged at multiple sizes for Windows DPI scaling.
-**Help > About WPlayer** displays the application version (currently **1.0.0**)
+**Help > About WPlayer** displays the application version (currently **2.0.0**)
 and uses the same flower icon in its themed dialog.
 
 ## Lyrics
@@ -345,17 +342,35 @@ after resizing and seeking; repeated timestamps
 and the global millisecond offset are supported. Plain lyrics remain manually
 scrollable. Lyrics for a different selected file do not follow the playing song's
 clock. Loading runs asynchronously, and missing lyrics leave no empty pane;
-unreadable or malformed lyrics are reported in the status bar.
+unreadable or malformed lyrics are reported in the status bar until another file is
+selected or a few seconds pass.
 
-At an info-panel width of at least twice its minimum width (currently
-2 x 680 = 1360 WPF units), lyrics appear beside the four information lines.
-Below that width they appear underneath. Minimum height accommodates the stacked
+The status bar normally shows the playback state, such as "Playing", "Paused" or
+"Stopped" followed by the file name, or "Ready" when no file is open. Other messages
+show for about six seconds before it returns to that state; progress messages such as
+"Reading audio information..." stay until the operation finishes.
+
+Lyrics appear beside the four information lines once the info panel has room for
+both: 560 device-independent pixels for the information lines and at least 320 for
+the lyrics, which is an info panel about 924 DIPs wide (scaled with the display DPI).
+A maximized window on a 1920x1080 display at 100-150% scaling qualifies. On wider
+panels the two columns split the space evenly. Below that width the lyrics appear
+underneath. Minimum height accommodates the stacked
 layout while keeping playback controls visible.
 
 ## Audio and controls
 
 **Mono and stereo** WAV, MP3, WMA, and headerless RAW/PCM are supported. WAV,
-MP3 and WMA use their embedded source sample rate and channel layout. Raw settings
+MP3 and WMA use their embedded source sample rate and channel layout. On first
+run WPlayer also detects which of **AAC, AIFF, FLAC, M4A (AAC/ALAC), MKA, Ogg/OGA
+and Opus** Windows can play: a type is offered when Media Foundation has a
+byte-stream handler for it and, for a known codec, an installed audio decoder
+(for example the Store's codec extensions or built-in Windows decoders). The
+result is saved in `settings.json` (`FormatCapabilities`) and is detected again
+after an upgrade or with **Options > Detect Supported Formats**, which lists the
+result. The detected list is what Add files, new playlists and drag-and-drop
+accept; tracks already in a playlist always load, and a type that is no longer
+available simply reports the usual playback error. Raw settings
 default to **16,000 Hz, mono, 16-bit little-endian signed PCM** like WinSap.
 Use Options > Audio and WinSap settings, or click the raw-format status readout,
 to choose 8,000-192,000 Hz, mono/stereo, and 8/16/24/32-bit integer PCM. Stereo raw
@@ -395,7 +410,7 @@ Playback uses separate native decoding and rendering workers:
 - **RAW and PCM/32-bit-float WAV:** direct file reads and 64-bit seeking, without
   copying or loading the entire audio file. Raw files over 4 GB are supported;
   ordinary RIFF WAV still has its format's 32-bit chunk-size limit.
-- **MP3, WMA and compressed WAV:** Media Foundation Source Reader decodes
+- **MP3, WMA, compressed WAV and detected formats:** Media Foundation Source Reader decodes
   incrementally using installed Windows codecs.
 - **Output:** event-driven, shared-mode WASAPI. The audio endpoint is prepared
   asynchronously at app startup and reused between tracks. Windows' high-quality
@@ -436,50 +451,25 @@ any WinSap windows that still have them open.
 
 ## Verification
 
-`dotnet run --project tests\WPlayer.Tests -c Release -- --info-only` checks
-information folding, independent lyrics visibility, narrow/wide layouts,
-control bounds and restart persistence without requiring audio output.
+`.\build.ps1 -Test` builds `out\Release` and runs two ctest suites without a
+third-party test framework. They use synthetic WAV fixtures and Media Foundation
+encoders where available, and need no audio output device:
 
-`.\build.ps1 -Test` runs a standalone Windows desktop test executable without a
-third-party test framework. It
-generates real stereo PCM, MP3 and WMA fixtures using Windows codecs, exercises
-storage, navigation modes, raw formats, stereo data preservation, actual media
-playback/pause/seek/stop/completion and unchanged original-file handoff to WinSap, and drives
-the actual WPF dialogs and controls through playlist creation, rename, file
-addition/removal, audio settings and restart. It also checks for WPF binding
-errors, internal drag/drop and multi-selection reordering, persisted playlist/file
-order, single/batch property dialogs, cross-playlist file-reference updates,
-byte-for-byte audio payload preservation and rollback after file/persistence errors.
-It also checks embedded artwork and its alignment, all theme/accent combinations, and
-appearance persistence. It drags both panel dividers and checks window/layout
-restoration, including maximized/minimized state and off-screen recovery. UI
-checks also cover last-played track restoration, the minimum-size Add Files
-button, real embedded MP3/WMA lyrics, UTF-8/UTF-16 sidecars, synchronized lyric
-scrolling/seeking, cancellation, the exact responsive-layout breakpoint, centered
-bold-only current lyrics and transparent multi-size icons, including the icon
-exposed to the native taskbar window. UI
-captures are written to `artifacts`, including
-`smoke-test.png`, `appearance-light.png`, `appearance-dark.png` and
-`settings-dark.png`, `lyrics-wide.png` and `lyrics-narrow.png`. Tests use an isolated
-temporary library and do not modify your personal playlists.
+- **`native_unit_tests`** (`tests\Native\tests.cpp`): JSON round-trips of
+  real-format 1.x playlists and `settings.json` (including unknown fields,
+  malformed playlists left on disk and atomic saves); raw/PCM format handling and
+  WAV parsing; all six playback-order modes with Shuffle/Random history; LRC
+  parsing (UTF-8/UTF-16, repeated timestamps, offsets); import and duplicate
+  handling; the property-edit transaction with byte-for-byte audio payload
+  preservation, preserved unrelated tags, no-overwrite renames, `.lrc` handling,
+  playlist-reference updates and rollback after injected failures; online
+  matching normalization and confidence rules; drag reordering and the WinSap
+  launcher lookup.
+- **`engine_tests`** (`src\WPlayer.Native\PlayerTests.cpp`): the streaming
+  engine's native tests. They inject a 300 ms decoder stall while consuming audio
+  in real time, checking that render-side reads do not block, frames remain
+  ordered and unchanged, the queue stays bounded, and EOF, in-flight seeking,
+  decoder errors and full-queue shutdown are handled correctly.
 
-The streaming regression checks first playback-clock advance within 500 ms
-after endpoint preparation for short WAV, one-hour WAV, raw over 4 GB, MP3 and
-WMA. It also checks bounded decode-ahead independent of file length, acknowledged
-long-file seeks within 250 ms, rapid track changes, corrupt-file errors and
-recovery. Large fixtures are sparse, not multi-gigabyte disk allocations.
-These thresholds are regression targets on the test machine, not timing
-guarantees for every audio driver or a heavily loaded system.
-
-Native tests inject a 300 ms decoder stall while consuming audio in real time,
-checking that the render-side reads do not block, frames remain ordered and
-unchanged, the queue stays bounded, and EOF, in-flight seeking, decoder errors
-and full-queue shutdown are handled correctly.
-
-On machines without an audio output device, run
-`dotnet run --project tests\WPlayer.Tests\WPlayer.Tests.csproj -c Release -- --ui-only`
-for storage, audio-preserving metadata edits, rollback, drag/drop ordering, layout,
-About-dialog and track-selection/lyrics UI checks.
-This explicitly skips live playback, playback-navigation integration checks and
-desktop captures. It is not a replacement for the full suite in an active
-Windows desktop session with working audio.
+The 1.x managed suite in `tests\WPlayer.Tests` drove the WPF UI and is kept only
+as a reference; it does not test the native app.

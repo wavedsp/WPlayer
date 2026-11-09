@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '1.0.0',
+    [string]$Version = '2.0.0',
     [string]$WinSapRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'winsap'),
     [string]$CompilerPath,
     [switch]$SkipBuild,
@@ -47,41 +47,6 @@ if (-not $CompilerPath) {
 }
 if (-not (Test-Path -LiteralPath $CompilerPath)) { throw "NSIS compiler not found: $CompilerPath" }
 
-function Get-DesktopRuntimeInstaller([string]$Directory) {
-    [IO.Directory]::CreateDirectory($Directory) | Out-Null
-    $file = $null
-    try {
-        $metadata = Invoke-RestMethod 'https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json' -TimeoutSec 60
-        $release = @($metadata.releases | Where-Object { $_.'release-version' -eq $metadata.'latest-release' })[0]
-        $file = @($release.windowsdesktop.files | Where-Object name -eq 'windowsdesktop-runtime-win-x64.exe')[0]
-        if (-not $file -or $file.url -notmatch '^https://builds\.dotnet\.microsoft\.com/' -or $file.hash -notmatch '^[0-9a-fA-F]{128}$') {
-            throw 'The .NET 10 release metadata has no x64 Windows Desktop Runtime installer.'
-        }
-        $path = Join-Path $Directory "windowsdesktop-runtime-$($release.windowsdesktop.version)-win-x64.exe"
-        if (-not (Test-Path -LiteralPath $path)) {
-            Invoke-WebRequest $file.url -OutFile "$path.partial" -UseBasicParsing -TimeoutSec 600
-            Move-Item -LiteralPath "$path.partial" -Destination $path -Force
-        }
-    }
-    catch {
-        $path = Get-ChildItem -LiteralPath $Directory -Filter 'windowsdesktop-runtime-10.0.*-win-x64.exe' |
-            Sort-Object { [version]($_.Name -replace '^windowsdesktop-runtime-|-win-x64\.exe$') } -Descending |
-            Select-Object -First 1 -ExpandProperty FullName
-        if (-not $path) { throw "The .NET 10 Desktop Runtime installer could not be downloaded: $($_.Exception.Message)" }
-        Write-Warning "Using the cached $(Split-Path -Leaf $path): $($_.Exception.Message)"
-        $file = $null
-    }
-    if ($file -and (Get-FileHash -LiteralPath $path -Algorithm SHA512).Hash -ne $file.hash.ToUpperInvariant()) {
-        Remove-Item -LiteralPath $path -Force
-        throw 'The .NET Desktop Runtime installer failed SHA-512 verification.'
-    }
-    $signature = Get-AuthenticodeSignature -LiteralPath $path
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
-        throw "The .NET Desktop Runtime installer is not validly signed by Microsoft: $path"
-    }
-    return [pscustomobject]@{ Path = $path; Version = (Split-Path -Leaf $path) -replace '^windowsdesktop-runtime-|-win-x64\.exe$' }
-}
-$desktopRuntime = Get-DesktopRuntimeInstaller (Join-Path $tools 'dotnet')
 $redist = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory | Where-Object {
     $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'x64\Microsoft.VC143.CRT'))
 } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
@@ -94,37 +59,28 @@ $winsap = Join-Path $stage 'WinSap'
 $prerequisites = Join-Path $stage '.prerequisites'
 foreach ($directory in @($stage, $player, $winsap, $prerequisites)) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
 try {
-    if ($SkipBuild) {
-        $published = Join-Path $PSScriptRoot 'bin'
-    }
-    else {
-        $published = Join-Path $prerequisites 'published'
-        & dotnet publish (Join-Path $PSScriptRoot 'src\WPlayer\WPlayer.csproj') -c Release -r win-x64 --self-contained false `
-            -p:DebugType=None -p:DebugSymbols=false -o $published --nologo -v minimal | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw 'WPlayer publish failed.' }
+    if (-not $SkipBuild) {
+        & (Join-Path $PSScriptRoot 'build.ps1') -Publish | Out-Host
         $msbuild = Join-Path $vs 'MSBuild\Current\Bin\MSBuild.exe'
         & $msbuild (Join-Path $WinSapRoot 'src\winsap.sln') /p:Configuration=Release /p:Platform=x64 /nologo /v:minimal | Out-Host
         if ($LASTEXITCODE -ne 0) { throw 'WinSap Release x64 build failed.' }
     }
+    $published = Join-Path $PSScriptRoot 'bin'
     if (-not (Test-Path -LiteralPath $winSapExecutable -PathType Leaf)) {
         throw "WinSap build did not produce the expected Release x64 executable: $winSapExecutable"
     }
-    $runtimeConfig = Get-Content -LiteralPath (Join-Path $published 'wplayer.runtimeconfig.json') -Raw | ConvertFrom-Json
-    $frameworks = @($runtimeConfig.runtimeOptions.frameworks)
-    if ($runtimeConfig.runtimeOptions.includedFrameworks -or
-        @($frameworks | Where-Object { $_.name -eq 'Microsoft.WindowsDesktop.App' -and $_.version -match '^10\.0\.' }).Count -ne 1) {
-        throw 'The installer requires a WPlayer publish that uses the shared .NET 10 Desktop Runtime. Run build.ps1 -Publish.'
+    foreach ($name in @('wplayer.exe','tag.dll','wplayer.ico','LICENSE','licenses\TagLib-LGPL-2.1.txt','licenses\TagLib-NOTICE.txt')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $published $name))) { throw "WPlayer publish is incomplete: $name. Run build.ps1 -Publish." }
     }
-    foreach ($name in @('wplayer.exe','wplayer.dll','wplayer_native.dll','TagLibSharp.dll')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $published $name))) { throw "WPlayer publish is incomplete: $name" }
+    # WPlayer 2.0 is native; a 1.x publish left in bin would ship a .NET app that needs a runtime the installer no longer provides.
+    foreach ($name in @('wplayer.dll','wplayer.runtimeconfig.json','wplayer_native.dll','TagLibSharp.dll','coreclr.dll','hostfxr.dll')) {
+        if (Test-Path -LiteralPath (Join-Path $published $name)) { throw "bin still holds the .NET 1.x file $name. Run build.ps1 -Publish." }
     }
-    foreach ($name in @('coreclr.dll','hostfxr.dll','hostpolicy.dll')) {
-        if (Test-Path -LiteralPath (Join-Path $published $name)) { throw "WPlayer publish bundles a runtime file: $name. Run build.ps1 -Publish." }
-    }
+    $productVersion = (Get-Item -LiteralPath (Join-Path $published 'wplayer.exe')).VersionInfo.ProductVersion
+    if ($productVersion -ne $Version) { throw "bin\wplayer.exe is version $productVersion, not $Version. Run build.ps1 -Publish." }
     Get-ChildItem -LiteralPath $published | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $player -Recurse
     }
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'src\WPlayer\wplayer.ico') -Destination (Join-Path $player 'wplayer.ico')
     Copy-Item -LiteralPath $winSapExecutable -Destination (Join-Path $winsap 'winsap.exe')
     Copy-Item -LiteralPath (Join-Path $WinSapRoot 'src\common\wsap.ico') -Destination (Join-Path $winsap 'winsap.ico')
     $shellIcons = foreach ($app in @(
@@ -150,9 +106,6 @@ try {
     }
     [IO.Directory]::CreateDirectory((Join-Path $winsap 'licenses')) | Out-Null
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\MSVC-RUNTIME-NOTICE.txt') -Destination (Join-Path $winsap 'licenses')
-    Copy-Item -LiteralPath $desktopRuntime.Path -Destination (Join-Path $prerequisites 'windowsdesktop-runtime-win-x64.exe')
-    $runtimeVersion = [version]$desktopRuntime.Version
-    $runtimeLabel = "$($runtimeVersion.Major).$($runtimeVersion.Minor)"
 
     $files = @(Get-ChildItem -LiteralPath $stage -File -Recurse | Where-Object {
         -not $_.FullName.StartsWith($prerequisites + '\', [StringComparison]::OrdinalIgnoreCase)
@@ -210,18 +163,18 @@ try {
         [IO.File]::WriteAllLines((Join-Path $prerequisites $entry.Name), [string[]]$entry.Lines, $encoding)
     }
     $installer = Join-Path $output "wavedsp-audio-setup-$Version-x64.exe"
-    & $CompilerPath /NOCONFIG /V2 "/DPAYLOAD=$stage" "/DVERSION=$Version" "/DRUNTIME_VERSION=$runtimeVersion" "/DRUNTIME_LABEL=$runtimeLabel" `
+    & $CompilerPath /NOCONFIG /V2 "/DPAYLOAD=$stage" "/DVERSION=$Version" `
         "/DOUTPUT_FILE=$installer" (Join-Path $PSScriptRoot 'installer\WaveDSP.nsi') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
     $release = [pscustomobject]@{
-        Version = $Version; Runtime = "Shared .NET $runtimeVersion Desktop Runtime (x64), installed machine-wide only when no .NET $runtimeLabel Desktop Runtime is present"
+        Version = $Version; Runtime = "None: native x64 WPlayer with a static C++ runtime; WinSap ships its Visual C++ runtime DLLs"
         Installer = (Split-Path -Leaf $installer)
         SHA256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
         Files = @($manifest)
     }
     [IO.File]::WriteAllText((Join-Path $output "wavedsp-audio-$Version-manifest.json"),
         ($release | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
-    [pscustomobject]@{ Installer=$installer; Compiler=$CompilerPath; Staging=$stage; RuntimeLabel=$runtimeLabel }
+    [pscustomobject]@{ Installer=$installer; Compiler=$CompilerPath; Staging=$stage }
 }
 finally {
     if (-not $KeepStaging -and (Test-Path -LiteralPath $stage)) { Remove-Item -LiteralPath $stage -Recurse -Force }

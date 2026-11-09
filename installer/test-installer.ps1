@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$Staging,
     [Parameter(Mandatory=$true)][string]$Compiler,
-    [string]$Version = '1.0.0'
+    [string]$Version = '2.0.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,10 +61,7 @@ function Run-Setup([string]$Executable, [string]$Arguments, [int]$Expected = 0) 
 }
 function Compile-Test([string]$Name) {
     $file = Join-Path $testRoot "$Name.exe"
-    $runtimeText = (Get-Content -LiteralPath (Join-Path (Split-Path $Staging -Parent) "wavedsp-audio-$Version-manifest.json") -Raw | ConvertFrom-Json).Runtime
-    if ($runtimeText -notmatch '\.NET (\d+)\.(\d+)\.(\d+) Desktop Runtime') { throw "The release manifest has no shared runtime version: $runtimeText" }
     & $Compiler /NOCONFIG /V2 "/DPAYLOAD=$Staging" "/DVERSION=$Version" `
-        "/DRUNTIME_VERSION=$($Matches[1]).$($Matches[2]).$($Matches[3])" "/DRUNTIME_LABEL=$($Matches[1]).$($Matches[2])" `
         "/DPRODUCT_KEY=$keyName" "/DPRODUCT_NAME=$product" `
         "/DOUTPUT_FILE=$file" (Join-Path $PSScriptRoot 'WaveDSP.nsi') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Test installer compilation failed.' }
@@ -275,35 +272,16 @@ function Cancel-Ui([Diagnostics.Process]$Process) {
     Click-Control (Wait-Control $Process '&Yes')
     Assert ($Process.WaitForExit(10000)) 'Cancelled installer UI exits normally'
 }
-function Test-DesktopRuntime([string]$Root) {
-    if (-not $Root) { return $false }
-    foreach ($version in @(Get-ChildItem -LiteralPath (Join-Path $Root 'shared\Microsoft.WindowsDesktop.App') -Directory -Filter '10.0.*' -ErrorAction SilentlyContinue)) {
-        if (Test-Path -LiteralPath (Join-Path $Root "shared\Microsoft.NETCore.App\$($version.Name)\coreclr.dll")) { return $true }
-    }
-    return $false
-}
-$machineRuntimeRoot = (Get-ItemProperty 'HKLM:\SOFTWARE\WOW6432Node\dotnet\Setup\InstalledVersions\x64' -ErrorAction SilentlyContinue).InstallLocation
-if (-not $machineRuntimeRoot) { $machineRuntimeRoot = Join-Path $env:ProgramFiles 'dotnet' }
-$machineRuntimeRoot = $machineRuntimeRoot.TrimEnd('\')
-$hasMachineRuntime = Test-DesktopRuntime $machineRuntimeRoot
-$runtimeRoot = if ($hasMachineRuntime) { $machineRuntimeRoot } else {
-    @($env:DOTNET_ROOT, (Join-Path $env:USERPROFILE '.dotnet')) | Where-Object { Test-DesktopRuntime $_ } | Select-Object -First 1
-}
-if (-not $runtimeRoot) { throw 'The .NET 10 Desktop Runtime is required to run the installer tests.' }
-$runtimeRoot = $runtimeRoot.TrimEnd('\')
-$setupRuntimeOption = if ($hasMachineRuntime) { '' } else { '/NORUNTIME ' }
-if (-not $hasMachineRuntime) { Write-Output "No machine-wide .NET 10 Desktop Runtime: using $runtimeRoot and installing with /NORUNTIME." }
 function Smoke-App([string]$Path) {
-    $oldRoot = $env:DOTNET_ROOT
-    $oldRootX64 = $env:DOTNET_ROOT_X64
+    # WPlayer keeps its library under %USERPROFILE%\.wplayer; the smoke launch must not touch the real one.
+    $oldProfile = $env:USERPROFILE
     try {
-        $env:DOTNET_ROOT = if ($hasMachineRuntime) { $null } else { $runtimeRoot }
-        $env:DOTNET_ROOT_X64 = $env:DOTNET_ROOT
+        $env:USERPROFILE = Join-Path $testRoot 'profile'
+        [IO.Directory]::CreateDirectory($env:USERPROFILE) | Out-Null
         $process = Start-Process -FilePath $Path -WorkingDirectory (Split-Path $Path -Parent) -PassThru
     }
     finally {
-        $env:DOTNET_ROOT = $oldRoot
-        $env:DOTNET_ROOT_X64 = $oldRootX64
+        $env:USERPROFILE = $oldProfile
     }
     $ownProcesses.Add($process)
     $end = [DateTime]::UtcNow.AddSeconds(20)
@@ -314,9 +292,10 @@ function Smoke-App([string]$Path) {
     } while ($process.MainWindowHandle -eq 0 -and [DateTime]::UtcNow -lt $end)
     Assert ($process.MainWindowHandle -ne 0 -and $process.Responding) "Installed app opens responsively: $Path"
     if ([IO.Path]::GetFileName($Path) -eq 'wplayer.exe') {
-        $runtime = @($process.Modules | Where-Object ModuleName -eq 'coreclr.dll')
-        Assert ($runtime.Count -eq 1 -and $runtime[0].FileName.StartsWith((Join-Path $runtimeRoot 'shared\Microsoft.NETCore.App\10.0.'), [StringComparison]::OrdinalIgnoreCase)) 'WPlayer loads the shared .NET 10 runtime'
-        Assert (-not (Test-Path -LiteralPath (Join-Path (Split-Path $Path -Parent) 'coreclr.dll'))) 'Installed WPlayer does not bundle the .NET runtime'
+        $modules = @($process.Modules)
+        Assert (-not @($modules | Where-Object { $_.ModuleName -in @('coreclr.dll','hostfxr.dll','clrjit.dll') }).Count) 'WPlayer runs natively without loading a .NET runtime'
+        $tag = @($modules | Where-Object ModuleName -eq 'tag.dll')
+        Assert ($tag.Count -eq 1 -and $tag[0].FileName -eq (Join-Path (Split-Path $Path -Parent) 'tag.dll')) 'WPlayer loads its bundled TagLib'
         foreach ($kind in @(0,1)) {
             $handle = [InstallerWindows]::SendMessage($process.MainWindowHandle, 0x007F, [IntPtr]$kind, [IntPtr]::Zero)
             Assert ($handle -ne [IntPtr]::Zero) "WPlayer exposes native window icon $kind"
@@ -363,7 +342,7 @@ try {
     Wait-Control $ui (Join-Path $env:LOCALAPPDATA 'Programs\wavedsp') | Out-Null
     Cancel-Ui $ui
 
-    $ui = Start-Process $normal -ArgumentList "$setupRuntimeOption/CURRENTUSER /D=$install" -PassThru
+    $ui = Start-Process $normal -ArgumentList "/CURRENTUSER /D=$install" -PassThru
     $ownProcesses.Add($ui)
     Click-Control (Wait-Control $ui '&Next')
     Click-Control (Wait-Control $ui 'I &Agree')
@@ -374,9 +353,9 @@ try {
     Click-Control (Wait-Control $ui '&Install')
     Wait-Control $ui 'WinSap and WPlayer are installed in separate subfolders.' | Out-Null
     $text = ([InstallerWindows]::Controls($ui.Id) | ForEach-Object Text) -join ' | '
-    Assert ($text -match 'shared \.NET 10\.0 Desktop Runtime' -and $text -notmatch '(?i)download|runtime requirements') 'Finish page explains the shared .NET runtime without a download notice'
+    Assert ($text -match 'need no separate runtime' -and $text -notmatch '(?i)\.NET|download|runtime requirements') 'Finish page explains that no runtime is needed'
     Assert ((Test-Path -LiteralPath (Join-Path $install 'WPlayer\wplayer.exe')) -and
-        -not (Test-Path -LiteralPath (Join-Path $install 'WPlayer\coreclr.dll'))) 'Interactive installation copies WPlayer without bundling the runtime'
+        (Test-Path -LiteralPath (Join-Path $install 'WPlayer\tag.dll'))) 'Interactive installation copies the native WPlayer'
     Click-Control (Wait-Control $ui '&Finish')
     Assert ($ui.WaitForExit(10000) -and $ui.ExitCode -eq 0) 'Interactive installation finishes normally'
 
@@ -392,20 +371,21 @@ try {
             Assert ($yellow.R -gt 150 -and $yellow.G -gt 150 -and $yellow.B -lt 100) "$app regression fixture reproduces a cached yellow shortcut"
         }
     }
-    Run-Setup $normal "$setupRuntimeOption/S /CURRENTUSER /D=$install"
+    Run-Setup $normal "/S /CURRENTUSER /D=$install"
     foreach ($entry in $manifest.Files) {
         $path = Join-Path $install $entry.Path
         Assert ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -eq $entry.SHA256) "Installed payload matches its hash: $($entry.Path)"
     }
-    $config = Get-Content -LiteralPath (Join-Path $install 'WPlayer\wplayer.runtimeconfig.json') -Raw | ConvertFrom-Json
-    Assert (-not $config.runtimeOptions.includedFrameworks -and
-        @($config.runtimeOptions.frameworks | Where-Object { $_.name -eq 'Microsoft.WindowsDesktop.App' -and $_.version -match '^10\.0\.' }).Count -eq 1) 'Installed WPlayer uses the shared .NET 10 Desktop Runtime'
-    foreach ($name in @('coreclr.dll','hostfxr.dll','hostpolicy.dll','windowsdesktop-runtime-win-x64.exe')) {
-        Assert (-not (Test-Path -LiteralPath (Join-Path $install "WPlayer\$name"))) "Runtime files are not copied into the app: $name"
+    Assert ((Get-Item -LiteralPath (Join-Path $install 'WPlayer\wplayer.exe')).VersionInfo.ProductVersion -eq $Version) "Installed WPlayer is version $Version"
+    foreach ($name in @('tag.dll','LICENSE','licenses\TagLib-LGPL-2.1.txt','licenses\TagLib-NOTICE.txt')) {
+        Assert (Test-Path -LiteralPath (Join-Path $install "WPlayer\$name")) "Native WPlayer payload is installed: $name"
     }
-    Assert (-not @(Get-ChildItem -LiteralPath $install -Recurse -Filter 'windowsdesktop-runtime*' -ErrorAction SilentlyContinue).Count) 'The runtime installer is not left in the installation folder'
+    foreach ($name in @('wplayer.dll','wplayer.runtimeconfig.json','TagLibSharp.dll','coreclr.dll','hostfxr.dll','hostpolicy.dll')) {
+        Assert (-not (Test-Path -LiteralPath (Join-Path $install "WPlayer\$name"))) ".NET files are not installed: $name"
+    }
+    Assert (-not @(Get-ChildItem -LiteralPath $install -Recurse -Filter 'windowsdesktop-runtime*' -ErrorAction SilentlyContinue).Count) 'No .NET runtime installer is shipped'
     Assert ((Get-ItemProperty $registryPath).InstallLocation -eq $install) 'Per-user uninstall entry points to the selected folder'
-    Assert ((Get-ItemProperty $registryPath).DisplayName -eq 'WaveDsp Audio (WPlayer and WinSap)') 'Installed apps uses the exact requested Audio package name'
+    Assert ((Get-ItemProperty $registryPath).DisplayName -eq 'WaveDSP Audio (WPlayer and WinSap)') 'Installed apps uses the exact requested Audio package name'
     $playerIcon = Join-Path $install "WPlayer\$($shellIcons['WPlayer'])"
     Assert ((Get-ItemProperty $registryPath).DisplayIcon -eq $playerIcon) 'Installed apps registration uses the packaged WPlayer icon'
     Add-Type -AssemblyName System.Drawing
@@ -463,11 +443,11 @@ try {
             finally { $icon.Dispose() }
         }
     }
-    $lockedPath = Join-Path $install 'WPlayer\wplayer_native.dll'
+    $lockedPath = Join-Path $install 'WPlayer\tag.dll'
     $locked = [IO.File]::Open($lockedPath, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
-    try { Run-Setup $normal "$setupRuntimeOption/S /CURRENTUSER /D=$install" 1618 }
+    try { Run-Setup $normal "/S /CURRENTUSER /D=$install" 1618 }
     finally { $locked.Dispose() }
-    Assert ((Get-FileHash $lockedPath).Hash -eq ($manifest.Files | Where-Object Path -eq 'WPlayer\wplayer_native.dll').SHA256) 'A blocked upgrade leaves the installed native binary unchanged'
+    Assert ((Get-FileHash $lockedPath).Hash -eq ($manifest.Files | Where-Object Path -eq 'WPlayer\tag.dll').SHA256) 'A blocked upgrade leaves the installed native library unchanged'
     Smoke-App (Join-Path $install 'WPlayer\wplayer.exe')
     Smoke-App (Join-Path $install 'WinSap\winsap.exe')
     $keep = Join-Path $install 'WPlayer\keep-user-file.txt'
@@ -477,8 +457,7 @@ try {
     Uninstall-Test
     Assert ((Get-UserSettingsState) -ceq $userSettings) 'Uninstall leaves .wplayer, .wvista and all WinSap settings registry values unchanged'
     Assert (-not (Test-Path -LiteralPath $playerIcon)) 'Uninstall removes the packaged WPlayer icon'
-    Assert (-not (Test-Path -LiteralPath (Join-Path $install 'WPlayer\wplayer.dll'))) 'Uninstall removes the WPlayer assemblies'
-    if ($hasMachineRuntime) { Assert (Test-DesktopRuntime $machineRuntimeRoot) 'Uninstall leaves the shared .NET runtime installed' }
+    Assert (-not (Test-Path -LiteralPath (Join-Path $install 'WPlayer\tag.dll'))) 'Uninstall removes the WPlayer libraries'
     Assert (-not (Test-Path -LiteralPath (Join-Path $install 'WinSap\winsap.ico'))) 'Uninstall removes the packaged WinSap icon'
     Assert (-not (Test-Path -LiteralPath (Join-Path $install "WinSap\$($shellIcons['WinSap'])"))) 'Uninstall removes the content-hashed WinSap icon'
     Assert ((Get-Content -LiteralPath $keep -Raw) -eq 'This user-added file must survive uninstall.') 'Uninstall preserves user-added files'
@@ -489,7 +468,7 @@ try {
         Assert (-not (Test-Path -LiteralPath (Join-Path $install "$app\$exe"))) 'Uninstall removes the installed application binaries'
     }
     Assert (-not (Test-Path -LiteralPath (Join-Path $programs $product))) 'Uninstall removes its Start menu folder'
-    Write-Output "PASS: $assertions installer assertions, including prerequisite-free GUI, shortcuts, shared .NET 10 startup, blocked upgrade and safe uninstall."
+    Write-Output "PASS: $assertions installer assertions, including prerequisite-free GUI, shortcuts, native startup, blocked upgrade and safe uninstall."
 }
 finally {
     foreach ($process in $ownProcesses) {

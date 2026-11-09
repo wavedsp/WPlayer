@@ -1,0 +1,47 @@
+/************************************************************************
+ *
+ *  WPlayer - Resources
+ *
+ *  FILE:      app.rc
+ *
+ *  PURPOSE:   Application icon, manifest and version information. The
+ *             dialogs are built in code so they can follow the theme.
+ *
+ *  Update:    2026.11 Native Win32 port (2.0.0)
+ *
+ ************************************************************************/
+
+#include <windows.h>
+#include "resource.h"
+#include "version.h"
+
+IDI_WPLAYER ICON "wplayer.ico"
+
+CREATEPROCESS_MANIFEST_RESOURCE_ID RT_MANIFEST "app.manifest"
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION WPLAYER_VERSION_MAJOR,WPLAYER_VERSION_MINOR,WPLAYER_VERSION_PATCH,0
+ PRODUCTVERSION WPLAYER_VERSION_MAJOR,WPLAYER_VERSION_MINOR,WPLAYER_VERSION_PATCH,0
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904b0"
+    BEGIN
+      VALUE "CompanyName", "WaveDSP\0"
+      VALUE "FileDescription", "WPlayer - Playlist-focused audio listening\0"
+      VALUE "InternalName", "wplayer\0"
+      VALUE "LegalCopyright", "Copyright (c) 2026 Tian Wang\0"
+      VALUE "OriginalFilename", "wplayer.exe\0"
+      VALUE "ProductName", "WPlayer\0"
+      VALUE "FileVersion", WPLAYER_VERSION_STRING "\0"
+      VALUE "ProductVersion", WPLAYER_VERSION_STRING "\0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

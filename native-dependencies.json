@@ -1,0 +1,18 @@
+{
+  "taglib": {
+    "version": "2.3.2",
+    "url": "https://github.com/taglib/taglib/releases/download/v2.3.2/taglib-2.3.2.tar.gz",
+    "sha256": "3CA2D8AFAA7F1CF7F6ED10E511EBC368BFACD6DCAA3DBFA690B89E502E8963DC",
+    "source": "https://github.com/taglib/taglib/tree/v2.3.2",
+    "license": "LGPL-2.1-only (dual-licensed LGPL-2.1 / MPL-1.1; used under the LGPL)",
+    "build": "tag.dll: BUILD_SHARED_LIBS=ON, static CRT (CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded), WITH_ZLIB=OFF, Release, x64"
+  },
+  "utfcpp": {
+    "version": "4.2.1",
+    "url": "https://github.com/nemtrif/utfcpp/archive/refs/tags/v4.2.1.tar.gz",
+    "sha256": "6D6A5493A111884CC085EE31BABFE6D9960C8FB08FC80A64852EAEEA8323DBC1",
+    "source": "https://github.com/nemtrif/utfcpp/tree/v4.2.1",
+    "license": "BSL-1.0",
+    "purpose": "Header-only UTF-8 library compiled into tag.dll."
+  }
+}
