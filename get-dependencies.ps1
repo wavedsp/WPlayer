@@ -16,11 +16,10 @@ if ((Test-Path -LiteralPath (Join-Path $install 'bin\tag.dll')) -and (Test-Path 
     return
 }
 
+. (Join-Path $PSScriptRoot 'download-helper.ps1')
 function Get-Verified([string]$Name, $Entry) {
     $archive = Join-Path $cache $Name
-    if (-not (Test-Path -LiteralPath $archive)) {
-        Invoke-WebRequest $Entry.url -OutFile $archive -TimeoutSec 180
-    }
+    Get-Download $Entry.url $archive
     if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $Entry.sha256) {
         throw "Hash mismatch. Remove the corrupt download and retry: $archive"
     }

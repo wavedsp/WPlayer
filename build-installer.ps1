@@ -35,10 +35,8 @@ if (-not $CompilerPath) {
             [IO.Directory]::CreateDirectory($tools) | Out-Null
             $zip = Join-Path $tools 'nsis-3.13-verified.zip'
             $hash = 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
-            if (-not (Test-Path -LiteralPath $zip)) {
-                Invoke-WebRequest 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' `
-                    -OutFile $zip -UseBasicParsing -TimeoutSec 120
-            }
+            . (Join-Path $PSScriptRoot 'download-helper.ps1')
+            Get-Download 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' $zip 120
             if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $hash) { throw 'The portable NSIS archive failed SHA-256 verification.' }
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tools 'compiler'))
