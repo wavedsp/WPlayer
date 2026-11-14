@@ -324,6 +324,12 @@ void TestFormats()
           loaded.playlistMemory[0].position == 42.5,
     L"Real-format settings parsed");
   Check(LibraryStore::SerializeSettings(loaded) == settings, L"Real-format settings re-serialised byte for byte");
+  PlayerSettings opted = loaded;
+  opted.netEaseLyrics = true;
+  const std::string optedText = LibraryStore::SerializeSettings(opted);
+  Check(!loaded.netEaseLyrics && optedText.find("\"NetEaseLyrics\": true") != std::string::npos &&
+          LibraryStore::ParseSettings(optedText).netEaseLyrics && LibraryStore::ParseSettings(optedText).unknown.empty(),
+    L"NetEase lyrics option is off by default and round-trips");
 
   const std::string future = "{\"Volume\":0.5,\"FutureOption\":{\"Nested\":[1,2.50,\"x\"]},\"Mode\":1}";
   const PlayerSettings extended = LibraryStore::ParseSettings(future);
@@ -837,6 +843,68 @@ void TestOnline()
     L"Plain HTTP, other ports, credentials and other hosts refused");
   Check(OnlineSongs::Allowed(L"https://ia800.us.archive.org/x.jpg", true) && !OnlineSongs::Allowed(L"https://coverartarchive.org/x", false),
     L"Archive hosts only for artwork");
+
+  const std::vector<SongCandidate> netEase = OnlineSongs::ParseNetEaseSearch(
+    R"({"code":200,"result":{"songs":[{"id":11,"name":" Song ","ar":[{"name":"A"},{"name":"B"}],"al":{"name":"Album"},"dt":200500},)"
+    R"({"id":11,"name":"Duplicate"},{"id":0,"name":"Zero"},{"id":12,"name":""},{"id":1.5,"name":"Fraction"},"x",)"
+    R"({"id":13,"name":"Bare"}]}})");
+  Check(netEase.size() == 2 && netEase[0].id == 11 && netEase[0].netEase && netEase[0].title == L"Song" && netEase[0].artist == L"A / B" &&
+          netEase[0].album == L"Album" && netEase[0].duration == 200.5 && netEase[1].id == 13 && netEase[1].artist.empty(),
+    L"NetEase candidates parsed, invalid and duplicate ids skipped");
+  Check(OnlineSongs::ParseNetEaseSearch(R"({"code":200,"result":{}})").empty() &&
+          OnlineSongs::ParseNetEaseSearch(R"({"code":200,"result":{"songCount":0}})").empty(),
+    L"NetEase without songs is no results");
+  Check(Throws([] { OnlineSongs::ParseNetEaseSearch(R"({"code":-460,"message":"blocked"})"); }) &&
+          Throws([] { OnlineSongs::ParseNetEaseSearch(R"([])"); }),
+    L"NetEase error codes refused");
+  Check(OnlineSongs::NetEaseSearchUrl({ L" a&b ", L"C", L"Album", 0 }) ==
+          L"https://music.163.com/api/cloudsearch/pc?type=1&offset=0&limit=20&s=a%26b%20C",
+    L"NetEase search sends only title and artist");
+  Check(OnlineSongs::Allowed(OnlineSongs::NetEaseSearchUrl({ L"x", L"", L"", 0 }), false) &&
+          OnlineSongs::Allowed(OnlineSongs::NetEaseLyricUrl(5), false) && !OnlineSongs::Allowed(L"https://music.163.com/x", true) &&
+          !OnlineSongs::Allowed(L"http://music.163.com/api", false) && !OnlineSongs::Allowed(L"https://p1.music.126.net/x.jpg", true),
+    L"NetEase allowed only for lookups over HTTPS");
+  SongCandidate lyric = song(11, L"T", L"A", L"B", 1, false);
+  OnlineSongs::ParseNetEaseLyric(
+    "{\"code\":200,\"lrc\":{\"lyric\":\"{\\\"t\\\":0,\\\"c\\\":[{\\\"tx\\\":\\\"credit\\\"}]}\\n[00:01.50]one\\r\\n[00:03.000]two\\n\"}}", lyric);
+  Check(lyric.syncedLyrics == L"[00:01.50]one\n[00:03.000]two" && lyric.plainLyrics.empty() && !lyric.instrumental,
+    L"NetEase timed lyrics without JSON credit lines");
+  lyric = song(11, L"T", L"A", L"B", 1, false);
+  OnlineSongs::ParseNetEaseLyric(R"({"code":200,"lrc":{"lyric":"one\ntwo"}})", lyric);
+  Check(lyric.plainLyrics == L"one\ntwo" && lyric.syncedLyrics.empty(), L"NetEase untimed lyrics are plain");
+  lyric = song(11, L"T", L"A", L"B", 1, false);
+  OnlineSongs::ParseNetEaseLyric(R"({"code":200,"nolyric":true,"lrc":{"lyric":"[00:00]x"}})", lyric);
+  Check(lyric.instrumental && lyric.LyricsText().empty(), L"NetEase instrumental");
+  lyric = song(11, L"T", L"A", L"B", 1, false);
+  OnlineSongs::ParseNetEaseLyric(R"({"code":200,"uncollected":true})", lyric);
+  Check(lyric.LyricsText().empty() && !lyric.instrumental, L"NetEase missing lyrics");
+  Check(Throws([] {
+    SongCandidate s;
+    OnlineSongs::ParseNetEaseLyric(R"({"code":404})", s);
+  }), L"NetEase lyric error refused");
+
+  const auto fromNetEase = [&](SongCandidate candidate) {
+    candidate.netEase = true;
+    return candidate;
+  };
+  Check(SongCandidate(fromNetEase(song(1, L"T", L"A", L"B", 61, true))).Description() ==
+          L"T  /  A  /  B  /  1:01  [timed lyrics]  [NetEase]",
+    L"NetEase description");
+  query = { L"Song", L"Artist", L"", 200 };
+  ranked = SongMatching::Rank(query, { song(2, L"Song", L"Artist", L"A", 201, false), fromNetEase(song(20, L"Song", L"Artist", L"Hits", 200, true)),
+    fromNetEase(song(21, L"Song", L"Artist", L"Live", 200, false)) });
+  chosen = SongMatching::Automatic(query, ranked);
+  Check(chosen && chosen->id == 2 && !chosen->netEase && chosen->album == L"A" && chosen->syncedLyrics == L"[00:01]x",
+    L"LRCLIB decides the album and borrows NetEase lyrics");
+  ranked = SongMatching::Rank(query, { song(2, L"Song", L"Artist", L"A", 201, true), song(3, L"Song", L"Artist", L"A", 200, false) });
+  chosen = SongMatching::Automatic(query, ranked);
+  Check(chosen && chosen->id == 3 && chosen->LyricsText().empty(), L"LRCLIB-only lyrics are not borrowed");
+  ranked = SongMatching::Rank(query, { fromNetEase(song(20, L"Song", L"Artist", L"Hits", 200, true)) });
+  chosen = SongMatching::Automatic(query, ranked);
+  Check(chosen && chosen->id == 20 && chosen->netEase, L"NetEase used when LRCLIB has no exact match");
+  ranked = SongMatching::Rank(query, { fromNetEase(song(20, L"Song", L"Artist", L"Hits", 200, true)),
+    fromNetEase(song(21, L"Song", L"Artist", L"Live", 200, false)) });
+  Check(!SongMatching::Automatic(query, ranked), L"Conflicting NetEase albums need review");
   Print(L"Online passed.");
 }
 

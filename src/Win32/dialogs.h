@@ -56,6 +56,7 @@ struct SettingsChoice {
   std::wstring winsapPath;
   AppTheme theme = AppTheme::System;
   AccentScheme accent = AccentScheme::Blue;
+  bool netEaseLyrics = false;
 };
 std::optional<SettingsChoice> EditSettings(HWND owner, const PlayerSettings& settings);
 

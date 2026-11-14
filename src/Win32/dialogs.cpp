@@ -845,7 +845,7 @@ public:
 
 protected:
   const wchar_t* Title() const override { return L"WPlayer settings"; }
-  Dimensions Size() const override { return { 540, 590 }; }
+  Dimensions Size() const override { return { 540, 720 }; }
   void Build() override
   {
     rate = &AddEdit(0);
@@ -878,6 +878,8 @@ protected:
     });
     theme = &AddCombo({ L"Follow system", L"Light", L"Dark" }, static_cast<int>(settings.theme));
     accent = &AddCombo({ L"Blue", L"Green", L"Red", L"Purple", L"Grey" }, static_cast<int>(settings.accent));
+    netEase = &AddCheck(L"Also search NetEase Cloud Music for lyrics");
+    netEase->active = settings.netEaseLyrics;
     cancel = &AddButton(L"Cancel", [this] { Cancel(); });
     save = &AddButton(L"Save", [this] { Accept(); });
   }
@@ -912,6 +914,11 @@ protected:
     const float half = (inner - 12) / 2;
     theme->rect = { 20, y + line + 5, 20 + half, y + line + 5 + BoxHeight };
     accent->rect = { 20 + half + 12, y + line + 5, width - 20, y + line + 5 + BoxHeight };
+    y += line + 5 + BoxHeight + 24;
+    onlineHeading = y;
+    y += headingLine + 8;
+    netEase->rect = { 20, y, width - 20, y + 20 };
+    onlineNote = y + 28;
     PlaceButtons({ { cancel, 85.0f }, { save, 85.0f } }, width - 20 + 3, height - 20 + 3);
   }
   void Draw(Canvas& c) override
@@ -934,6 +941,8 @@ protected:
     c.Text(L"Appearance", { 20, appearanceHeading, right, appearanceHeading + headingLine }, Wrapped(17, true), p.text);
     c.Text(L"Theme", { theme->rect.left, appearanceTop, theme->rect.right, appearanceTop + line }, TextStyle{}, p.text);
     c.Text(L"Color scheme", { accent->rect.left, appearanceTop, accent->rect.right, appearanceTop + line }, TextStyle{}, p.text);
+    c.Text(L"Online lookup", { 20, onlineHeading, right, onlineHeading + headingLine }, Wrapped(17, true), p.text);
+    c.Text(NetEaseNote, { 20, onlineNote, right, onlineNote + TextHeight(NetEaseNote, Wrapped(), right - 20) }, Wrapped(), p.muted);
   }
   void Shown() override { SetFocus(rate->hwnd); }
   void Accept() override
@@ -957,6 +966,7 @@ protected:
     choice.winsapPath = path;
     choice.theme = static_cast<AppTheme>(ComboIndex(*theme));
     choice.accent = static_cast<AccentScheme>(ComboIndex(*accent));
+    choice.netEaseLyrics = netEase->active;
     Finish(true);
   }
 
@@ -965,6 +975,8 @@ private:
     L"Applies to all .raw and .pcm files. WAV/MP3/WMA use their own format.";
   static constexpr const wchar_t* WinsapNote = L"Leave blank to find WinSap beside WPlayer or in a sibling winsap folder. "
     L"Files are sent unchanged; WinSap decides which formats it can open.";
+  static constexpr const wchar_t* NetEaseNote = L"Off by default. Better coverage for Chinese songs. Uses NetEase's unofficial, "
+    L"undocumented web API, which may change or stop working at any time. Only song title and artist are sent.";
   const PlayerSettings& settings;
   EditBox* rate = nullptr;
   EditBox* winsap = nullptr;
@@ -974,10 +986,12 @@ private:
   Widget* browse = nullptr;
   Widget* theme = nullptr;
   Widget* accent = nullptr;
+  Widget* netEase = nullptr;
   Widget* cancel = nullptr;
   Widget* save = nullptr;
   RectF rateFrame;
   float noteTop = 0, columnsTop = 0, winsapHeading = 0, winsapNote = 0, appearanceHeading = 0, appearanceTop = 0;
+  float onlineHeading = 0, onlineNote = 0;
 };
 
 // ===== Edit file properties =====
@@ -1193,6 +1207,12 @@ Outcome Classify(std::exception_ptr failure, const CancelToken& token)
   return outcome;
 }
 
+// The services named in the privacy notes; NetEase never receives the album.
+std::wstring SentTo(const SongLookup& lookup)
+{
+  return lookup.Providers() == L"LRCLIB" ? L"LRCLIB" : L"LRCLIB (title and artist also to NetEase Cloud Music)";
+}
+
 class FetchWindow : public ModalWindow {
 public:
   FetchWindow(const TrackPtr& file, SongLookup& online, ApplyEdit applyEdit) : track(file), lookup(online), apply(std::move(applyEdit)) {}
@@ -1251,7 +1271,7 @@ protected:
       y = top + TextHeight(text, Wrapped(), inner) + 7;
       return top;
     };
-    noteTops[0] = note(NoteLookup);
+    noteTops[0] = note(noteLookup);
     noteTops[1] = note(NoteChoose);
     for (int i = 0; i < 4; ++i) {
       checks[i]->rect = { 18, y + 6 + 2, 18 + 220 - 8, y + 6 + 2 + 20 };
@@ -1261,7 +1281,7 @@ protected:
     const float searchWidth = Gfx::Measure(search->text, TextStyle{}).width + 26;
     search->rect = { 18 + 3, y + 3, 18 + 3 + searchWidth, y + 3 + Metrics::ButtonHeight };
     y += RowPitch;
-    noteTops[2] = note(L"Possible properties (LRCLIB)");
+    noteTops[2] = note(propertiesLabel);
     PlaceChild(candidates, { 18, y, right, y + 95 });
     y += 95;
     noteTops[3] = note(L"Possible lyrics - select a version to preview");
@@ -1289,9 +1309,9 @@ protected:
     const Palette& p = Theme::Current();
     const float right = width - 18;
     const float inner = width - 36;
-    c.Text(NoteLookup, { 18, noteTops[0], right, noteTops[0] + TextHeight(NoteLookup, Wrapped(), inner) }, Wrapped(), p.text);
+    c.Text(noteLookup, { 18, noteTops[0], right, noteTops[0] + TextHeight(noteLookup, Wrapped(), inner) }, Wrapped(), p.text);
     c.Text(NoteChoose, { 18, noteTops[1], right, noteTops[1] + TextHeight(NoteChoose, Wrapped(), inner) }, Wrapped(), p.text);
-    c.Text(L"Possible properties (LRCLIB)", { 18, noteTops[2], right, noteTops[2] + 20 }, Wrapped(), p.text);
+    c.Text(propertiesLabel, { 18, noteTops[2], right, noteTops[2] + 20 }, Wrapped(), p.text);
     c.Text(L"Possible lyrics - select a version to preview", { 18, noteTops[3], right, noteTops[3] + 20 }, Wrapped(), p.text);
     if (track->IsRaw()) c.Text(RawNote, { 18, rawNoteTop, right, statusTop }, Wrapped(), p.text);
     c.Text(status, { 18, statusTop, right, height - 18 - RowPitch }, Wrapped(), p.text);
@@ -1309,8 +1329,6 @@ protected:
   }
 
 private:
-  static constexpr const wchar_t* NoteLookup = L"Online lookup is only run on request. Song title, artist and album are sent to LRCLIB; "
-    L"duration is compared locally. picture lookup uses MusicBrainz / Cover Art Archive. No audio or full paths are uploaded.";
   static constexpr const wchar_t* NoteChoose = L"Choose a possible match, review the values, and check only what to save. "
     L"Scores are name/duration similarity, not a guarantee. Saving stops playback if this file is currently open.";
   static constexpr const wchar_t* RawNote = L"RAW/PCM can save its file name and an .lrc sidecar, but has no embedded tags or picture storage.";
@@ -1401,7 +1419,7 @@ private:
     if (busy) co_return;
     ++pending;
     SetBusy(true);
-    SetStatus(L"Searching LRCLIB...");
+    SetStatus(L"Searching " + lookup.Providers() + L"...");
     matches.clear();
     lyricMatches.clear();
     candidates.SetItems({});
@@ -1490,6 +1508,9 @@ private:
 
   TrackPtr track;
   SongLookup& lookup;
+  const std::wstring noteLookup = L"Online lookup is only run on request. Song title, artist and album are sent to " + SentTo(lookup) +
+    L"; duration is compared locally. picture lookup uses MusicBrainz / Cover Art Archive. No audio or full paths are uploaded.";
+  const std::wstring propertiesLabel = L"Possible properties (" + lookup.Providers() + L")";
   ApplyEdit apply;
   CancelToken cancellation = NewCancelToken();
   std::vector<SongMatch> matches;
@@ -1526,7 +1547,7 @@ protected:
   void Build() override
   {
     intro = L"Look up " + std::to_wstring(tracks.size()) + L" file(s) in this playlist? This sends song names, artists and albums "
-      L"to LRCLIB, with MusicBrainz / Cover Art Archive used for missing pictures; duration is compared locally. "
+      L"to " + SentTo(lookup) + L", with MusicBrainz / Cover Art Archive used for missing pictures; duration is compared locally. "
       L"Audio and full paths are never uploaded.\n\n"
       L"Only an unambiguous exact title/artist match within 3 seconds is saved. Known albums must also match. "
       L"Unknown artists and ambiguous results need individual review. File names, existing lyrics and artwork are preserved. "

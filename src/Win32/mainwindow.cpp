@@ -1771,6 +1771,7 @@ Task MainWindow::EditSettings()
   settings.winsapPath = choice->winsapPath;
   settings.theme = choice->theme;
   settings.accent = choice->accent;
+  settings.netEaseLyrics = choice->netEaseLyrics;
   std::optional<std::wstring> error;
   try {
     store.SaveSettings(settings);
@@ -1785,6 +1786,7 @@ Task MainWindow::EditSettings()
     settings.winsapPath = previous.winsapPath;
     settings.theme = previous.theme;
     settings.accent = previous.accent;
+    settings.netEaseLyrics = previous.netEaseLyrics;
     ShowError(*error);
     co_return;
   }

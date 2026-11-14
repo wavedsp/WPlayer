@@ -60,6 +60,7 @@ void MainWindow::FetchProperty()
 {
   const TrackPtr track = propertyFetchTrack ? propertyFetchTrack : selectedTrack;
   if (!track || editingFiles) return;
+  lookup.SetNetEase(settings.netEaseLyrics);
   Dialogs::FetchProperty(hwnd, track, lookup,
     [this, track](MetadataEdit edit, CancelToken token) { return EditFiles({ track }, std::move(edit), std::move(token)); });
 }
@@ -68,6 +69,7 @@ void MainWindow::FetchPlaylist()
 {
   if (!selectedPlaylist || editingFiles) return;
   const std::vector<TrackPtr> tracks = selectedPlaylist->tracks;
+  lookup.SetNetEase(settings.netEaseLyrics);
   Dialogs::FetchPlaylist(hwnd, tracks, lookup,
     [this](TrackPtr track, MetadataEdit edit, CancelToken token) { return EditFiles({ track }, std::move(edit), std::move(token)); });
 }

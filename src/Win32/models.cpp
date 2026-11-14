@@ -481,6 +481,7 @@ PlayerSettings LibraryStore::ParseSettings(const std::string& utf8)
     else if (key == L"FormatCapabilities") {
       s.formatCapabilities = ReadFormatCapabilities(value);
     }
+    else if (key == L"NetEaseLyrics") s.netEaseLyrics = ReadBool(value, key);
     else {
       s.unknown.emplace_back(key, value);
     }
@@ -540,6 +541,11 @@ std::string LibraryStore::SerializeSettings(const PlayerSettings& s)
     w.EndObject();
   }
   w.EndArray();
+  // 2.0 only and off by default; written only when enabled, like FormatCapabilities.
+  if (s.netEaseLyrics) {
+    w.Name(L"NetEaseLyrics");
+    w.Bool(true);
+  }
   // Written only once probed, so an unprobed file keeps 1.x's exact layout.
   if (s.formatCapabilities) {
     w.Name(L"FormatCapabilities");

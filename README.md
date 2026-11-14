@@ -74,7 +74,7 @@ PowerShell; no image editor is required.
 ## WaveDSP Audio installer
 
 `artifacts\installer\wavedsp-audio-setup-2.0.0-x64.exe` installs both applications.
-The audio bundle contains WinSap 3.1.0 and WPlayer 2.0.0; the `wavedsp-audio`
+The audio bundle contains WinSap 3.0.0 and WPlayer 2.0.0; the `wavedsp-audio`
 filename distinguishes it from the `wavedsp-vista` image/video bundle.
 Windows Installed apps lists this bundle as **WaveDSP Audio (WPlayer and WinSap)**,
 separately from **WaveDSP WVista (WinIPV and WinVMP)**. The existing registration identity is retained
@@ -303,6 +303,19 @@ HTTPS-only, cancellable, time/size bounded, and MusicBrainz requests are spaced
 at least 1.1 seconds apart. Service errors are reported, not treated as no matches.
 Use downloaded content only where you have the necessary rights.
 
+**Optional NetEase Cloud Music lyrics** (off by default): enable
+**Also search NetEase Cloud Music for lyrics** under **Options > Audio and WinSap
+settings** (or **Appearance**; same dialog), stored as `"NetEaseLyrics": true` in
+`settings.json`. Lookups then also query `music.163.com` in parallel with LRCLIB;
+NetEase rows are tagged `[NetEase]`, and lyrics are fetched for the five best
+NetEase matches only. Only the title and artist are sent to NetEase. NetEase has
+no official public API: WPlayer uses its unofficial, undocumented web endpoints
+(`/api/cloudsearch/pc` and `/api/song/lyric`), which may change, be rate-limited or
+stop working at any time, and whose use may be subject to NetEase's terms. If
+either service fails, the other's results are still shown. Automatic playlist
+fetching still lets an exact LRCLIB match decide the title, artist and album,
+using NetEase only for that song's missing lyrics or when LRCLIB has no exact match.
+
 Fetched metadata/pictures use the same TagLib transaction as manual edits,
 without decoding or re-encoding audio. Sidecar lyrics participate in staging,
 backup and rollback together with audio and playlist updates. RAW/PCM can receive
@@ -463,7 +476,8 @@ encoders where available, and need no audio output device:
   handling; the property-edit transaction with byte-for-byte audio payload
   preservation, preserved unrelated tags, no-overwrite renames, `.lrc` handling,
   playlist-reference updates and rollback after injected failures; online
-  matching normalization and confidence rules; drag reordering and the WinSap
+  matching normalization and confidence rules; LRCLIB and optional NetEase
+  response parsing and source priority; drag reordering and the WinSap
   launcher lookup.
 - **`engine_tests`** (`src\WPlayer.Native\PlayerTests.cpp`): the streaming
   engine's native tests. They inject a 300 ms decoder stall while consuming audio

@@ -113,6 +113,8 @@ struct PlayerSettings {
   AccentScheme accent = AccentScheme::Blue;
   bool infoExpanded = true;
   bool showLyrics = true;
+  // Opt-in NetEase Cloud Music lyrics search (unofficial web API).
+  bool netEaseLyrics = false;
   std::optional<WindowLayout> layout;
   std::vector<PlaylistMemory> playlistMemory;
   // Absent (or unreadable) until the first probe; see FormatProbe.

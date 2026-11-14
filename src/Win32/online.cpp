@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <future>
 #include <map>
 #include <mutex>
 #include <regex>
@@ -394,7 +395,8 @@ SongQuery SongQuery::FromTrack(const Track& track)
 std::wstring SongCandidate::Description() const
 {
   return title + L"  /  " + artist + L"  /  " + album + L"  /  " + TimeDescription(duration) +
-    (!syncedLyrics.empty() ? L"  [timed lyrics]" : !plainLyrics.empty() ? L"  [plain lyrics]" : L"  [no lyrics]");
+    (!syncedLyrics.empty() ? L"  [timed lyrics]" : !plainLyrics.empty() ? L"  [plain lyrics]" : L"  [no lyrics]") +
+    (netEase ? L"  [NetEase]" : L"");
 }
 
 std::wstring SongMatch::Description() const
@@ -487,23 +489,47 @@ std::optional<SongCandidate> Automatic(const SongQuery& query, const std::vector
 {
   if (query.artist.empty() || query.duration <= 0 || Normalize(query.title).size() < 2) return std::nullopt;
   const std::wstring title = Normalize(query.title), artists = Artists(query.artist), album = Normalize(query.album);
-  std::vector<const SongMatch*> plausible;
-  std::set<std::wstring> albums;
-  for (const SongMatch& match : matches) {
-    const SongCandidate& song = match.song;
-    const bool same = Normalize(song.title) == title && Artists(song.artist) == artists && song.duration > 0 &&
+  const auto same = [&](const SongCandidate& song) {
+    return Normalize(song.title) == title && Artists(song.artist) == artists && song.duration > 0 &&
       std::abs(query.duration - song.duration) <= 3 && (query.album.empty() || album == Normalize(song.album));
-    if (!same) continue;
-    plausible.push_back(&match);
-    albums.insert(Normalize(song.album));
+  };
+  // LRCLIB decides when it has an exact match; NetEase albums are often
+  // compilations, so they are only consulted when LRCLIB has none.
+  for (const bool netEase : { false, true }) {
+    std::vector<const SongMatch*> plausible;
+    std::set<std::wstring> albums;
+    for (const SongMatch& match : matches) {
+      if (match.song.netEase != netEase || !same(match.song)) continue;
+      plausible.push_back(&match);
+      albums.insert(Normalize(match.song.album));
+    }
+    if (albums.empty()) continue;
+    if (albums.size() != 1) return std::nullopt;
+    std::stable_sort(plausible.begin(), plausible.end(), [&](const SongMatch* a, const SongMatch* b) {
+      const double da = std::abs(query.duration - a->song.duration), db = std::abs(query.duration - b->song.duration);
+      if (da != db) return da < db;
+      return !a->song.syncedLyrics.empty() && b->song.syncedLyrics.empty();
+    });
+    SongCandidate chosen = plausible.front()->song;
+    if (chosen.LyricsText().empty() && !chosen.instrumental) {
+      // NetEase lyrics for another exact match of the same song: timed first, then the closest duration.
+      const SongCandidate* donor = nullptr;
+      for (const SongMatch& match : matches) {
+        const SongCandidate& song = match.song;
+        if (!song.netEase || !same(song) || song.LyricsText().empty()) continue;
+        const bool better = !donor || (!song.syncedLyrics.empty() != !donor->syncedLyrics.empty()
+          ? !song.syncedLyrics.empty()
+          : std::abs(query.duration - song.duration) < std::abs(query.duration - donor->duration));
+        if (better) donor = &song;
+      }
+      if (donor) {
+        chosen.syncedLyrics = donor->syncedLyrics;
+        chosen.plainLyrics = donor->plainLyrics;
+      }
+    }
+    return chosen;
   }
-  if (albums.size() != 1) return std::nullopt;
-  std::stable_sort(plausible.begin(), plausible.end(), [&](const SongMatch* a, const SongMatch* b) {
-    const double da = std::abs(query.duration - a->song.duration), db = std::abs(query.duration - b->song.duration);
-    if (da != db) return da < db;
-    return !a->song.syncedLyrics.empty() && b->song.syncedLyrics.empty();
-  });
-  return plausible.front()->song;
+  return std::nullopt;
 }
 
 } // namespace SongMatching
@@ -608,7 +634,109 @@ bool Allowed(std::wstring_view text, bool artwork)
   if (!url || !url->https || url->port != INTERNET_DEFAULT_HTTPS_PORT || url->userInfo) return false;
   const std::wstring& host = url->host;
   if (host == L"lrclib.net" || host == L"www.lrclib.net" || host == L"musicbrainz.org") return true;
+  if (!artwork && host == L"music.163.com") return true;
   return artwork && (host == L"coverartarchive.org" || host == L"archive.org" || EndsWithIgnoreCase(host, L".archive.org"));
+}
+
+std::wstring NetEaseSearchUrl(const SongQuery& query)
+{
+  std::wstring keywords = TrimText(query.title);
+  if (!TrimText(query.artist).empty()) keywords += L" " + TrimText(query.artist);
+  return L"https://music.163.com/api/cloudsearch/pc?type=1&offset=0&limit=20&s=" + EscapeData(keywords);
+}
+
+/*****************************************************************************
+ * ParseNetEaseSearch
+ *
+ * {"code":200,"result":{"songs":[{"id","name","ar":[{"name"}],"al":{"name"},
+ * "dt":milliseconds}]}}. A missing song list means no results; lyrics are
+ * fetched separately.
+ *
+ *****************************************************************************/
+std::vector<SongCandidate> ParseNetEaseSearch(const std::string& utf8)
+{
+  const json::Value root = json::Parse(utf8);
+  const json::Value* code = root.type == json::Value::Type::Object ? root.Find(L"code") : nullptr;
+  if (!code || code->type != json::Value::Type::Number || code->number != 200) {
+    throw AppError(L"NetEase Cloud Music returned an invalid search response.", AppError::Kind::InvalidData);
+  }
+  const json::Value* result = root.Find(L"result");
+  const json::Value* list = result && result->type == json::Value::Type::Object ? result->Find(L"songs") : nullptr;
+  std::vector<SongCandidate> songs;
+  if (!list || list->type != json::Value::Type::Array) return songs;
+  std::set<long long> seen;
+  const size_t limit = std::min<size_t>(list->items.size(), 20);
+  for (size_t i = 0; i < limit; i++) {
+    const json::Value& item = list->items[i];
+    if (item.type != json::Value::Type::Object) continue;
+    SongCandidate song;
+    song.netEase = true;
+    song.title = TrimText(Text(item, L"name"));
+    if (const json::Value* artists = item.Find(L"ar"); artists && artists->type == json::Value::Type::Array) {
+      for (const json::Value& artist : artists->items) {
+        const std::wstring name = artist.type == json::Value::Type::Object ? TrimText(Text(artist, L"name")) : L"";
+        if (!name.empty()) song.artist += (song.artist.empty() ? L"" : L" / ") + name;
+      }
+    }
+    if (const json::Value* album = item.Find(L"al"); album && album->type == json::Value::Type::Object) {
+      song.album = TrimText(Text(*album, L"name"));
+    }
+    const json::Value* id = item.Find(L"id");
+    const bool integer = id && id->type == json::Value::Type::Number && !id->numberText.empty() &&
+      id->numberText.find_first_of(".eE") == std::string::npos && std::abs(id->number) < 9.2e18;
+    if (song.title.empty() || song.title.size() > 256 || song.artist.size() > 256 || song.album.size() > 256 || !integer) continue;
+    song.id = _atoi64(id->numberText.c_str());
+    if (song.id <= 0) continue;
+    const json::Value* time = item.Find(L"dt");
+    song.duration = time && time->type == json::Value::Type::Number && std::isfinite(time->number) && time->number > 0 ? time->number / 1000 : 0;
+    const bool fresh = seen.insert(song.id).second;
+    if (fresh) songs.push_back(std::move(song));
+  }
+  return songs;
+}
+
+std::wstring NetEaseLyricUrl(long long id)
+{
+  return L"https://music.163.com/api/song/lyric?id=" + std::to_wstring(id) + L"&lv=1";
+}
+
+/*****************************************************************************
+ * ParseNetEaseLyric
+ *
+ * {"code":200,"lrc":{"lyric":"..."},"nolyric":true?}. NetEase puts JSON
+ * credit lines ({"t":0,"c":[...]}) among the LRC lines; they are dropped.
+ * Text with at least one [mm:ss] line is timed, anything else is plain.
+ *
+ *****************************************************************************/
+void ParseNetEaseLyric(const std::string& utf8, SongCandidate& song)
+{
+  const json::Value root = json::Parse(utf8);
+  const json::Value* code = root.type == json::Value::Type::Object ? root.Find(L"code") : nullptr;
+  if (!code || code->type != json::Value::Type::Number || code->number != 200) {
+    throw AppError(L"NetEase Cloud Music returned an invalid lyric response.", AppError::Kind::InvalidData);
+  }
+  const json::Value* none = root.Find(L"nolyric");
+  if (none && none->type == json::Value::Type::Bool && none->boolean) {
+    song.instrumental = true;
+    return;
+  }
+  const json::Value* lrc = root.Find(L"lrc");
+  const std::wstring raw = lrc && lrc->type == json::Value::Type::Object ? Text(*lrc, L"lyric") : L"";
+  std::wstring text;
+  size_t start = 0;
+  while (start <= raw.size()) {
+    size_t end = raw.find(L'\n', start);
+    if (end == std::wstring::npos) end = raw.size();
+    std::wstring line = raw.substr(start, end - start);
+    if (!line.empty() && line.back() == L'\r') line.pop_back();
+    if (TrimText(line).rfind(L"{", 0) != 0) text += (text.empty() ? L"" : L"\n") + line;
+    start = end + 1;
+  }
+  text = TrimText(text);
+  if (text.empty() || Narrow(text).size() > 2 * 1024 * 1024) return;
+  static const std::wregex timed(LR"((^|\n)\s*\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\])");
+  if (std::regex_search(text, timed)) song.syncedLyrics = std::move(text);
+  else song.plainLyrics = std::move(text);
 }
 
 } // namespace OnlineSongs
@@ -620,8 +748,86 @@ std::vector<SongMatch> OnlineSongLookup::Search(const SongQuery& query, const Ca
   if (Trim(query.title).empty() || query.title.size() > 256 || query.artist.size() > 256 || query.album.size() > 256) {
     throw AppError(L"Enter a song title; search fields must be at most 256 characters.");
   }
-  const std::optional<std::string> body = Read(OnlineSongs::SearchUrl(query), 6 * 1024 * 1024, false, cancel);
-  return SongMatching::Rank(query, OnlineSongs::ParseSearch(body.value_or("")));
+  const auto lrclib = [&] {
+    const std::optional<std::string> body = Read(OnlineSongs::SearchUrl(query), 6 * 1024 * 1024, false, cancel);
+    return OnlineSongs::ParseSearch(body.value_or(""));
+  };
+  if (!netEase) return SongMatching::Rank(query, lrclib());
+
+  // Both services in parallel; either one failing still leaves the other's results.
+  std::future<std::vector<SongCandidate>> other = std::async(std::launch::async, [&] { return SearchNetEase(query, cancel); });
+  std::vector<SongCandidate> songs;
+  std::exception_ptr failure;
+  try {
+    songs = lrclib();
+  }
+  catch (const Cancelled&) {
+    other.wait();
+    throw;
+  }
+  catch (...) {
+    failure = std::current_exception();
+  }
+  try {
+    std::vector<SongCandidate> found = other.get();
+    songs.insert(songs.end(), std::make_move_iterator(found.begin()), std::make_move_iterator(found.end()));
+  }
+  catch (const Cancelled&) {
+    throw;
+  }
+  catch (...) {
+    if (failure) std::rethrow_exception(failure);
+    return SongMatching::Rank(query, songs);
+  }
+  if (failure && songs.empty()) std::rethrow_exception(failure);
+  return SongMatching::Rank(query, songs);
+}
+
+std::wstring OnlineSongLookup::Providers() const
+{
+  return netEase ? L"LRCLIB and NetEase Cloud Music" : L"LRCLIB";
+}
+
+/*****************************************************************************
+ * OnlineSongLookup::SearchNetEase
+ *
+ * Lyrics are a request per song, so only the five best-ranked candidates
+ * get them, fetched in parallel. A missing lyric leaves the candidate
+ * without lyrics rather than failing the search.
+ *
+ *****************************************************************************/
+std::vector<SongCandidate> OnlineSongLookup::SearchNetEase(const SongQuery& query, const CancelToken& cancel)
+{
+  const std::optional<std::string> body = Read(OnlineSongs::NetEaseSearchUrl(query), 4 * 1024 * 1024, false, cancel);
+  std::vector<SongCandidate> songs = OnlineSongs::ParseNetEaseSearch(body.value_or(""));
+  const std::vector<SongMatch> ranked = SongMatching::Rank(query, songs);
+  std::vector<long long> wanted;
+  for (const SongMatch& match : ranked) {
+    if (wanted.size() == 5 || match.score < 0.5) break;
+    wanted.push_back(match.song.id);
+  }
+  std::vector<std::pair<SongCandidate*, std::future<std::optional<std::string>>>> lyrics;
+  for (SongCandidate& song : songs) {
+    if (std::find(wanted.begin(), wanted.end(), song.id) == wanted.end()) continue;
+    const long long id = song.id;
+    lyrics.emplace_back(&song, std::async(std::launch::async, [id, &cancel] {
+      return Read(OnlineSongs::NetEaseLyricUrl(id), 2 * 1024 * 1024 + 65536, false, cancel);
+    }));
+  }
+  bool cancelled = false;
+  for (auto& [song, pending] : lyrics) {
+    try {
+      const std::optional<std::string> lyric = pending.get();
+      OnlineSongs::ParseNetEaseLyric(lyric.value_or(""), *song);
+    }
+    catch (const Cancelled&) {
+      cancelled = true;
+    }
+    catch (...) {
+    }
+  }
+  if (cancelled) throw Cancelled();
+  return songs;
 }
 
 /*****************************************************************************
