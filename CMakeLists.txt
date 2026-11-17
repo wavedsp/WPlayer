@@ -55,6 +55,7 @@ add_library(wplayer_ui STATIC
   src/Win32/mainwindow.cpp
   src/Win32/mainediting.cpp
   src/Win32/about.cpp
+  src/Win32/helpwindow.cpp
 )
 target_link_libraries(wplayer_ui PUBLIC wplayer_core comctl32 comdlg32 shell32 dwmapi uxtheme d2d1 dwrite wtsapi32 advapi32)
 

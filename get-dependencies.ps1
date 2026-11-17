@@ -1,34 +1,38 @@
 param()
-# Downloads the pinned TagLib and utfcpp sources, verifies their SHA-256 and
-# builds tag.dll into the git-ignored native\taglib folder. A stamp file keeps
-# later builds from rebuilding an unchanged TagLib.
+# Provides the TagLib and utfcpp sources and builds tag.dll into the git-ignored
+# native\taglib folder. Each archive comes from the download cache, the
+# WAVEDSP_DEPS_MIRROR folder or its pinned URL (all checked against the SHA-256 in
+# native-dependencies.json). If a pinned archive has disappeared upstream, the
+# newest version is used with a warning, and if nothing works the script stops with
+# an error saying what to do (download-helper.ps1). A stamp file keeps later builds
+# from rebuilding an unchanged TagLib.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'native-dependencies.json') -Raw | ConvertFrom-Json
 $native = Join-Path $PSScriptRoot 'native'
 $cache = Join-Path $PSScriptRoot 'artifacts\downloads'
 $install = Join-Path $native 'taglib'
-$stampText = "taglib $($lock.taglib.version) $($lock.taglib.sha256); utfcpp $($lock.utfcpp.version) $($lock.utfcpp.sha256)"
+. (Join-Path $PSScriptRoot 'download-helper.ps1')
+
+$taglib = Get-Dependency -Name 'taglib' -Entry $lock.taglib -Cache $cache -FileName { param($v) "taglib-$v.tar.gz" } -Latest {
+    Get-GitHubReleaseAsset 'taglib/taglib' '^taglib-[\d.]+\.tar\.gz$'
+}
+$utfcpp = Get-Dependency -Name 'utfcpp' -Entry $lock.utfcpp -Cache $cache -FileName { param($v) "utfcpp-$v.tar.gz" } -Latest {
+    # utfcpp releases carry no assets; GitHub's tag archive is the source.
+    $release = Invoke-GitHubApi 'repos/nemtrif/utfcpp/releases/latest'
+    [pscustomobject]@{
+        Version = $release.tag_name -replace '^v', ''
+        Url     = "https://github.com/nemtrif/utfcpp/archive/refs/tags/$($release.tag_name).tar.gz"
+    }
+}
+
+$stampText = "taglib $($taglib.Version) $($taglib.Sha256); utfcpp $($utfcpp.Version) $($utfcpp.Sha256)"
 $stamp = Join-Path $install 'dependency.stamp'
 if ((Test-Path -LiteralPath (Join-Path $install 'bin\tag.dll')) -and (Test-Path -LiteralPath $stamp) -and
     ((Get-Content -LiteralPath $stamp -Raw).Trim() -eq $stampText)) {
-    Write-Output "TagLib $($lock.taglib.version) is ready."
+    Write-Output "TagLib $($taglib.Version) is ready."
     return
 }
-
-. (Join-Path $PSScriptRoot 'download-helper.ps1')
-function Get-Verified([string]$Name, $Entry) {
-    $archive = Join-Path $cache $Name
-    Get-Download $Entry.url $archive
-    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $Entry.sha256) {
-        throw "Hash mismatch. Remove the corrupt download and retry: $archive"
-    }
-    $archive
-}
-
-[IO.Directory]::CreateDirectory($cache) | Out-Null
-$taglibArchive = Get-Verified "taglib-$($lock.taglib.version).tar.gz" $lock.taglib
-$utfcppArchive = Get-Verified "utfcpp-$($lock.utfcpp.version).tar.gz" $lock.utfcpp
 
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = if (Test-Path -LiteralPath $vswhere) {
@@ -42,12 +46,14 @@ $stage = Join-Path $PSScriptRoot ('artifacts\taglib-' + [guid]::NewGuid().ToStri
 try {
     [IO.Directory]::CreateDirectory($stage) | Out-Null
     # Windows' bsdtar unpacks .tar.gz without extra tools.
-    & tar.exe -xzf $taglibArchive -C $stage
-    if ($LASTEXITCODE -ne 0) { throw 'TagLib extraction failed.' }
-    & tar.exe -xzf $utfcppArchive -C $stage
-    if ($LASTEXITCODE -ne 0) { throw 'utfcpp extraction failed.' }
-    $source = Join-Path $stage "taglib-$($lock.taglib.version)"
-    $utfcpp = Join-Path $stage "utfcpp-$($lock.utfcpp.version)\source"
+    & tar.exe -xzf $taglib.Path -C $stage
+    if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) extraction failed." }
+    & tar.exe -xzf $utfcpp.Path -C $stage
+    if ($LASTEXITCODE -ne 0) { throw "utfcpp $($utfcpp.Version) extraction failed." }
+    $source = Get-ChildItem -LiteralPath $stage -Directory -Filter 'taglib-*' | Select-Object -First 1 -ExpandProperty FullName
+    $utfcppRoot = Get-ChildItem -LiteralPath $stage -Directory -Filter 'utfcpp-*' | Select-Object -First 1 -ExpandProperty FullName
+    if (-not $source -or -not $utfcppRoot) { throw 'The TagLib or utfcpp archive did not have the expected top-level folder.' }
+    $utfcppSource = Join-Path $utfcppRoot 'source'
     $build = Join-Path $stage 'build'
     if (Test-Path -LiteralPath $install) { Remove-Item -LiteralPath $install -Recurse -Force }
     # The pinned utfcpp is used instead of the copy TagLib bundles. The static CRT
@@ -56,12 +62,12 @@ try {
     & $cmake -S $source -B $build -G 'Visual Studio 17 2022' -A x64 `
         -DBUILD_SHARED_LIBS=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DWITH_ZLIB=OFF `
         -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF `
-        "-Dutf8cpp_INCLUDE_DIR=$utfcpp" "-DCMAKE_INSTALL_PREFIX=$install" | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'TagLib configuration failed.' }
+        "-Dutf8cpp_INCLUDE_DIR=$utfcppSource" "-DCMAKE_INSTALL_PREFIX=$install" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) configuration failed." }
     & $cmake --build $build --config Release --parallel -- /nologo /v:quiet | Out-Host
-    if ($LASTEXITCODE -ne 0) { throw 'TagLib build failed.' }
+    if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) build failed." }
     & $cmake --install $build --config Release | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw 'TagLib install failed.' }
+    if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) install failed." }
     foreach ($name in @('bin\tag.dll', 'lib\tag.lib', 'include\taglib\fileref.h')) {
         if (-not (Test-Path -LiteralPath (Join-Path $install $name))) { throw "TagLib install is incomplete: $name" }
     }
@@ -70,4 +76,5 @@ try {
 finally {
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
-Write-Output "Verified and built TagLib $($lock.taglib.version) (tag.dll)."
+$note = if ($taglib.Pinned -and $utfcpp.Pinned) { 'Verified and built' } else { 'Built (not all pinned, see the warnings above)' }
+Write-Output "$note TagLib $($taglib.Version) (tag.dll)."

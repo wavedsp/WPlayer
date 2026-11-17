@@ -30,16 +30,18 @@ if (-not $CompilerPath) {
     $command = Get-Command makensis.exe -ErrorAction SilentlyContinue
     if ($command) { $CompilerPath = $command.Source }
     else {
-        $CompilerPath = Join-Path $tools 'compiler\nsis-3.13\makensis.exe'
-        if (-not (Test-Path -LiteralPath $CompilerPath)) {
-            [IO.Directory]::CreateDirectory($tools) | Out-Null
-            $zip = Join-Path $tools 'nsis-3.13-verified.zip'
-            $hash = 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
+        $compiler = Join-Path $tools 'compiler'
+        $CompilerPath = Get-ChildItem -LiteralPath $compiler -Filter makensis.exe -Recurse -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } | Select-Object -First 1 -ExpandProperty FullName
+        if (-not $CompilerPath) {
             . (Join-Path $PSScriptRoot 'download-helper.ps1')
-            Get-Download 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip' $zip 120
-            if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ne $hash) { throw 'The portable NSIS archive failed SHA-256 verification.' }
+            $nsis = Get-Dependency -Name 'nsis' -Cache $tools -TimeoutSec 120 -FileName { param($v) "nsis-$v.zip" } -Entry ([pscustomobject]@{
+                version = '3.13'
+                url     = 'https://github.com/tauri-apps/binary-releases/releases/download/nsis-3.13/nsis-3.13.zip'
+                sha256  = 'BA63DFFC4410EE89193E1CB5A41989991BD77C61068DA17E3156D136B7B0B3D8'
+            }) -Latest { Get-GitHubReleaseAsset 'tauri-apps/binary-releases' '^nsis-[\d.]+\.zip$' '^nsis-' { param($tag) $tag -replace '^nsis-', '' } }
             Add-Type -AssemblyName System.IO.Compression.FileSystem
-            [IO.Compression.ZipFile]::ExtractToDirectory($zip, (Join-Path $tools 'compiler'))
+            [IO.Compression.ZipFile]::ExtractToDirectory($nsis.Path, $compiler)
+            $CompilerPath = Get-ChildItem -LiteralPath $compiler -Filter makensis.exe -Recurse | Sort-Object { $_.FullName.Length } | Select-Object -First 1 -ExpandProperty FullName
         }
     }
 }

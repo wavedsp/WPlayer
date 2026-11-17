@@ -18,7 +18,10 @@
 
 namespace wplayer {
 
-// library is the .wplayer folder shown on the last line.
-void ShowAbout(HWND owner, const std::wstring& library);
+void ShowAbout(HWND owner);
+
+// The Help Topics window: how to use WPlayer and its keys. library is the
+// .wplayer folder.
+void ShowHelpTopics(HWND owner, const std::wstring& library);
 
 } // namespace wplayer

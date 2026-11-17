@@ -48,6 +48,18 @@ needed. `build.ps1` first runs `get-dependencies.ps1`, which downloads the TagLi
 verifies their SHA-256 hashes, and builds `tag.dll` once into the git-ignored
 `native\` folder. CMake then builds into the git-ignored `out\` folder.
 
+Each archive is taken, in order, from the `artifacts\downloads` cache, from the
+folder named by the `WAVEDSP_DEPS_MIRROR` environment variable, or from its
+pinned URL, always checked against the pinned SHA-256. If a pinned archive has
+disappeared upstream, the newest release is downloaded instead (checked against
+GitHub's published digest when there is one), a warning says so, and the choice
+is recorded in `artifacts\downloads\resolved-dependencies.json` so later builds
+reuse it. Pin it in `native-dependencies.json` and update the notices once it is
+tested. If nothing can be downloaded, the build stops with an error listing what
+was tried and which file to restore. Keep a copy of `artifacts\downloads` (or a
+mirror folder) so old releases can always be rebuilt. Set `GITHUB_TOKEN` if the
+GitHub API rate limit is hit.
+
 ```powershell
 .\build.ps1                  # Release build in out\Release
 .\build.ps1 -Test            # Build and run the native ctest suites
@@ -123,7 +135,8 @@ Run from `C:\projects\wavedsp\wplayer`:
 ```
 
 The script uses an installed NSIS compiler or downloads a SHA-256-verified
-portable copy into `artifacts\installer-tools`, without installing system tools.
+portable NSIS 3.13 into `artifacts\installer-tools` (the newest portable NSIS
+if 3.13 has disappeared), without installing system tools.
 Setup and a SHA-256 payload manifest are written to `artifacts\installer`.
 Use `-WinSapRoot` or `-CompilerPath` to override those inputs.
 
@@ -338,8 +351,10 @@ File and playlist popup menus use the same palette throughout, without a separat
 light-colored icon gutter behind their labels.
 The application and taskbar icon use the WinSap flower logo with its grey
 background made transparent, packaged at multiple sizes for Windows DPI scaling.
-**Help > About WPlayer** displays the application version (currently **2.0.0**)
-and uses the same flower icon in its themed dialog.
+**Help > About WPlayer** shows the flower icon, the application version (currently
+**2.0.0**), copyright and author in a themed dialog laid out like WinSap's.
+**Help > Help Topics** (F1) opens a scrollable guide to the panels, playing modes,
+formats, lyrics and every shortcut key, in the current light/dark theme.
 
 ## Lyrics
 
@@ -417,6 +432,7 @@ not change the active playback queue.
 | Ctrl+Left / Ctrl+Right | Previous/next track |
 | Delete | Remove selected rows from playlist |
 | Double-click row | Play that file |
+| F1 | Help Topics |
 
 Playback uses separate native decoding and rendering workers:
 

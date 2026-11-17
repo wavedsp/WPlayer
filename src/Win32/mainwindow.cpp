@@ -86,6 +86,7 @@ enum CommandId : UINT {
   MoveDownCommand,
   RemoveCommand,
   DetectFormatsCommand,
+  HelpCommand,
 };
 
 struct ModeChoice {
@@ -778,6 +779,7 @@ std::optional<KeyCommand> MainWindow::KeyFor(const MSG& message) const
       return std::nullopt;
     }
     if (control || shift || alt) return std::nullopt;
+    if (vk == VK_F1) return KeyCommand{ HelpCommand };
     if (vk == VK_SPACE) return KeyCommand{ PlayPauseCommand };
     if (vk == VK_DELETE && GetFocus() == table.Handle()) return KeyCommand{ RemoveCommand };
     return std::nullopt;
@@ -866,6 +868,8 @@ HMENU MainWindow::BuildMenu(int index)
     item(DetectFormatsCommand, L"&Detect Supported Formats");
     break;
   default:
+    item(HelpCommand, L"&Help Topics\tF1");
+    separator();
     item(AboutCommand, L"&About WPlayer");
     break;
   }
@@ -890,7 +894,8 @@ void MainWindow::Command(UINT id)
     break;
   case LyricsCommand: ToggleLyrics(); break;
   case DetectFormatsCommand: DetectFormats(); break;
-  case AboutCommand: ShowAbout(hwnd, store.Root()); break;
+  case HelpCommand: ShowHelpTopics(hwnd, store.Root()); break;
+  case AboutCommand: ShowAbout(hwnd); break;
   case PlayCommand:
     if (selectedTrack) StartOperation(Play(selectedTrack, selectedPlaylist));
     break;

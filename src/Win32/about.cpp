@@ -4,18 +4,22 @@
  *
  *  FILE:      about.cpp
  *
- *  PURPOSE:   A painted, theme-following equivalent of 1.x AboutDialog:
- *             570 DIPs wide, the 64 px application icon on the left, the
- *             version from version.h, the keys and playback modes and the
- *             library folder, closed by OK, Enter or Escape. It runs its
- *             own modal loop with the owner disabled, like ShowDialog.
+ *  PURPOSE:   A painted, theme-following About box laid out like WinSap's:
+ *             the 64 px application icon on the left, then the name in the
+ *             accent colour, what the program is, the version from
+ *             version.h, the copyright and the author, with OK centred
+ *             below. Enter or Escape closes it. It runs its own modal loop
+ *             with the owner disabled, like ShowDialog. The keys and
+ *             playback modes are in Help Topics.
  *
  *  Update:    2026.11 Native Win32 port (2.0.0)
+ *             2026.11 WinSap layout; the keys moved to Help Topics
  *
  ************************************************************************/
 
 #include "about.h"
 
+#include "helpwindow.h"
 #include "panel.h"
 #include "resource.h"
 #include "version.h"
@@ -27,23 +31,19 @@ namespace wplayer {
 
 namespace {
 
-constexpr float OuterWidth = 570;
-constexpr float Margin = 20;
+constexpr float OuterWidth = 440;
+constexpr float Margin = 24;
 constexpr float IconSize = 64;
-constexpr float IconGap = 18;
+constexpr float IconGap = 22;
 
-const wchar_t* const Title = L"WPlayer " WPLAYER_VERSION_WSTRING;
-const wchar_t* const Subtitle = L"Playlist-focused audio listening";
+const wchar_t* const Title = L"WPlayer";
+const wchar_t* const Subtitle = L"Playlist-focused audio player";
 const wchar_t* const Body =
-  L"Double-click a file to play. Space: play/pause.\nCtrl+N: new playlist. Ctrl+O: add files.\n"
-  L"Ctrl+Left/Right: previous/next track. Delete: remove selected files.\n\n"
-  L"One file only plays once and stops. In order stops after the last file.\n"
-  L"Shuffle visits each file once per cycle; Random can repeat before every file has played.\n"
-  L"List loop repeats the list; One file loop repeats the current track.";
+  L"Version " WPLAYER_VERSION_WSTRING L"\nCopyright 2026 Tian Wang\n\nTian Wang @ Bellevue WA, USA";
 
 class AboutWindow : public Panel {
 public:
-  explicit AboutWindow(std::wstring library) : libraryLine(L"Library: " + std::move(library)) {}
+  AboutWindow() = default;
   HWND Open(HWND owner);
   float ClientWidth() const { return clientWidth; }
   float ContentHeight(float width) const;
@@ -56,7 +56,7 @@ protected:
 
 private:
   struct Blocks {
-    float title, subtitle, body, licenses;
+    float title, subtitle, body;
   };
   Blocks Measure(float textWidth) const;
   Widget* ok = nullptr;
@@ -64,7 +64,6 @@ private:
   HICON iconImage = nullptr;
   HBRUSH background = nullptr;
   float clientWidth = OuterWidth;
-  std::wstring libraryLine;
 };
 
 TextStyle Wrapped(float size = 13, bool semibold = false)
@@ -81,14 +80,14 @@ TextStyle Wrapped(float size = 13, bool semibold = false)
 AboutWindow::Blocks AboutWindow::Measure(float textWidth) const
 {
   return { Gfx::Measure(Title, Wrapped(22, true), textWidth).height, Gfx::Measure(Subtitle, Wrapped(), textWidth).height,
-    Gfx::Measure(Body, Wrapped(), textWidth).height, Gfx::Measure(libraryLine, Wrapped(), textWidth).height };
+    Gfx::Measure(Body, Wrapped(), textWidth).height };
 }
 
 float AboutWindow::ContentHeight(float w) const
 {
   const Blocks blocks = Measure(w - 2 * Margin - IconSize - IconGap);
-  const float text = blocks.title + 3 + blocks.subtitle + 16 + blocks.body + 16 + blocks.licenses;
-  return Margin + std::max(IconSize, text) + 18 + Metrics::ButtonHeight + Margin;
+  const float text = blocks.title + 4 + blocks.subtitle + 14 + blocks.body;
+  return Margin + std::max(IconSize, text) + 24 + Metrics::ButtonHeight + Margin;
 }
 
 HWND AboutWindow::Open(HWND owner)
@@ -103,7 +102,7 @@ HWND AboutWindow::Open(HWND owner)
   icon = CreateWindowExW(0, L"STATIC", nullptr, WS_CHILD | WS_VISIBLE | SS_ICON | SS_REALSIZECONTROL, 0, 0, 0, 0, hwnd, nullptr,
     GetModuleHandleW(nullptr), nullptr);
 
-  // WPF's Width includes the frame; size the client so the outer width is 570 DIPs.
+  // WPF's Width includes the frame; size the client so the outer width is 440 DIPs.
   const UINT dpi = GetDpiForWindow(owner);
   const float scale = dpi / 96.0f;
   RECT frame{ 0, 0, 100, 100 };
@@ -133,7 +132,8 @@ void AboutWindow::OnLayout()
   if (!ok) return;
   const float buttonWidth = std::max(85.0f, Gfx::Measure(ok->text, TextStyle{}).width + 26);
   const float bottom = height - Margin;
-  ok->rect = { width - Margin - buttonWidth, bottom - Metrics::ButtonHeight, width - Margin, bottom };
+  const float left = (width - buttonWidth) / 2;
+  ok->rect = { left, bottom - Metrics::ButtonHeight, left + buttonWidth, bottom };
   const float s = Scale();
   const int size = static_cast<int>(std::lround(IconSize * s));
   SetWindowPos(icon, nullptr, static_cast<int>(std::lround(Margin * s)), static_cast<int>(std::lround(Margin * s)), size, size,
@@ -148,13 +148,11 @@ void AboutWindow::OnPaint(Canvas& c)
   const float right = width - Margin;
   const Blocks blocks = Measure(right - left);
   float y = Margin;
-  c.Text(Title, { left, y, right, y + blocks.title }, Wrapped(22, true), p.text);
-  y += blocks.title + 3;
+  c.Text(Title, { left, y, right, y + blocks.title }, Wrapped(22, true), p.accentText);
+  y += blocks.title + 4;
   c.Text(Subtitle, { left, y, right, y + blocks.subtitle }, Wrapped(), p.text);
-  y += blocks.subtitle + 16;
+  y += blocks.subtitle + 14;
   c.Text(Body, { left, y, right, y + blocks.body }, Wrapped(), p.text);
-  y += blocks.body + 16;
-  c.Text(libraryLine, { left, y, right, y + blocks.licenses }, Wrapped(), p.text);
   DrawWidgets(c);
 }
 
@@ -197,9 +195,9 @@ bool AboutWindow::OnMessage(UINT message, WPARAM wParam, LPARAM, LRESULT& result
  * and re-enabled before the dialog is destroyed so activation returns to it.
  *
  *****************************************************************************/
-void ShowAbout(HWND owner, const std::wstring& library)
+void ShowAbout(HWND owner)
 {
-  AboutWindow about(library);
+  AboutWindow about;
   const HWND window = about.Open(owner);
   if (!window) return;
   EnableWindow(owner, FALSE);
@@ -220,6 +218,91 @@ void ShowAbout(HWND owner, const std::wstring& library)
   SetActiveWindow(owner);
   DestroyWindow(window);
   if (quit) PostQuitMessage(static_cast<int>(message.wParam));
+}
+
+/*****************************************************************************
+ * ShowHelpTopics
+ *
+ * The page follows the current light or dark palette and accent.
+ *
+ *****************************************************************************/
+void ShowHelpTopics(HWND owner, const std::wstring& library)
+{
+  std::wstring text =
+    L"# WPlayer Help\n"
+    L"WPlayer plays your audio files from playlists. Playlists, settings and remembered positions are kept "
+    L"in the library folder, " + library + L", and saved as you go.\n"
+
+    L"## The window\n"
+    L"- **Playlists** (left): **+** creates a playlist. Each playlist's **...** menu renames or deletes it. "
+    L"Drag a playlist name to reorder the list.\n"
+    L"- **Files** (upper right): **+** or drag-and-drop adds files; the pencil edits file properties and "
+    L"the refresh icon fetches properties online. Click a column heading to sort the view; the number "
+    L"column is the playing order. Drag rows to reorder them.\n"
+    L"- **Information** (lower right): title, artist and album, format, path, cover art and lyrics. The "
+    L"chevron beside the playing file name folds it away; click that name to jump to the playing file.\n"
+    L"- **Toolbar** (bottom): previous and next track, five seconds back or forward, stop, play and pause, "
+    L"volume and mute, and the position bar for seeking.\n"
+    L"Both dividers can be dragged. Each playlist remembers its own selected file and position, so "
+    L"switching away and back returns to where you were.\n"
+
+    L"## Playing\n"
+    L"Double-click a file to play it. The playback mode decides what happens at the end of a track:\n"
+    L"One file only\tPlay the current file once, then stop\n"
+    L"In order\tNext file; stop at the end of the list\n"
+    L"List loop\tNext file; start again at the end of the list\n"
+    L"Shuffle\tEvery file once per cycle, then reshuffle\n"
+    L"Random\tA fresh random choice each time; files can repeat\n"
+    L"One file loop\tRepeat the current file\n"
+    L"Browsing another playlist does not change what is playing.\n"
+    L"WAV, MP3, WMA and headerless RAW/PCM always play; AAC, AIFF, FLAC, M4A, MKA, Ogg and Opus play when "
+    L"Windows has their codecs (**Options > Detect Supported Formats**). The RAW sample rate, channels and "
+    L"bits are set in **Options > Audio and WinSap settings**, or by clicking the RAW readout.\n"
+
+    L"## Files and properties\n"
+    L"Right-click a file for **Play**, **Open in WinSap**, **Show in Explorer**, **Edit file properties**, "
+    L"**Fetch property**, **Move up**, **Move down** and **Remove**. Removing takes the entry off the "
+    L"playlist; the audio file is not deleted.\n"
+    L"**Edit file properties** changes the file name, title, artist and album of one file, or the artist "
+    L"and album of several. Only checked fields are written, without re-encoding the audio.\n"
+
+    L"## Lyrics and online lookup\n"
+    L"Lyrics come from a .lrc file with the same name as the audio file, or from lyrics embedded in MP3 "
+    L"and WMA files. Timed lyrics follow the music with the current line in bold. **Options > Show "
+    L"lyrics** hides them.\n"
+    L"- **Fetch property** looks up one file: pick a match, choose the fields to write, and preview and "
+    L"save a lyrics version.\n"
+    L"- The **refresh icon** fetches confident matches for the whole playlist, without renaming files or "
+    L"replacing existing lyrics and pictures.\n"
+    L"Lookups use LRCLIB for properties and lyrics, and MusicBrainz with the Cover Art Archive for "
+    L"pictures. NetEase Cloud Music lyrics can be added in **Options > Audio and WinSap settings**. Only "
+    L"titles, artists and albums are sent; nothing is fetched unless you ask.\n"
+
+    L"## Appearance and WinSap\n"
+    L"**Options > Appearance** chooses Light, Dark or Follow system, and a Blue, Green, Red, Purple or "
+    L"Grey accent. **Open in WinSap** opens the original file in WinSap, found beside WPlayer or set in "
+    L"Options.\n"
+
+    L"## Shortcut keys\n"
+    L"### Playing\n"
+    L"Space\tPlay or pause\n"
+    L"Ctrl+Left\tPrevious track\n"
+    L"Ctrl+Right\tNext track\n"
+    L"Double-click a file\tPlay that file\n"
+    L"### Playlists and files\n"
+    L"Ctrl+N\tNew playlist\n"
+    L"Ctrl+O\tAdd files\n"
+    L"Delete\tRemove the selected files from the playlist\n"
+    L"Ctrl+A\tSelect all files\n"
+    L"Up, Down, Page Up, Page Down, Home, End\tMove in the playlist or file list; Shift extends the selection\n"
+    L"Shift+F10 or Menu key\tFile context menu\n"
+    L"### Window\n"
+    L"Alt or F10\tMenu bar\n"
+    L"F1\tHelp Topics\n";
+  const Palette& p = Theme::Current();
+  const wavedsp::HelpTheme theme{ p.surface.ToColorRef(), p.text.ToColorRef(), p.accentText.ToColorRef(), p.accentText.ToColorRef(),
+    p.muted.ToColorRef(), p.gridLine.ToColorRef(), p.dark };
+  wavedsp::ShowHelp(owner, L"WPlayer Help Topics", text, theme, MAKEINTRESOURCEW(IDI_WPLAYER));
 }
 
 } // namespace wplayer
