@@ -10,6 +10,7 @@ param(
 # ctest suites; -Publish (or its alias -Portable) stages the app in bin\.
 $ErrorActionPreference = 'Stop'
 if ($Portable) { $Publish = $true }
+Write-Host 'Checking native dependencies...'
 & (Join-Path $PSScriptRoot 'get-dependencies.ps1')
 $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
 $vs = if (Test-Path -LiteralPath $vswhere) {
@@ -19,8 +20,10 @@ if (-not $vs) { throw 'Visual Studio with the C++ desktop workload (MSVC x64) is
 $cmake = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
 if (-not (Test-Path -LiteralPath $cmake)) { $cmake = (Get-Command cmake -ErrorAction Stop).Source }
 $build = Join-Path $PSScriptRoot 'out'
+Write-Host 'Configuring WPlayer...'
 & $cmake -S $PSScriptRoot -B $build -G 'Visual Studio 17 2022' -A x64
 if ($LASTEXITCODE -ne 0) { throw 'CMake configuration failed.' }
+Write-Host "Building WPlayer ($Configuration)..."
 & $cmake --build $build --config $Configuration --parallel -- /nologo /v:minimal
 if ($LASTEXITCODE -ne 0) { throw 'WPlayer build failed.' }
 

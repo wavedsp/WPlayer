@@ -14,6 +14,7 @@ $cache = Join-Path $PSScriptRoot 'artifacts\downloads'
 $install = Join-Path $native 'taglib'
 . (Join-Path $PSScriptRoot 'download-helper.ps1')
 
+Write-Host 'Checking cached TagLib and utfcpp dependencies...'
 $taglib = Get-Dependency -Name 'taglib' -Entry $lock.taglib -Cache $cache -FileName { param($v) "taglib-$v.tar.gz" } -Latest {
     Get-GitHubReleaseAsset 'taglib/taglib' '^taglib-[\d.]+\.tar\.gz$'
 }
@@ -44,6 +45,7 @@ if (-not (Test-Path -LiteralPath $cmake)) { $cmake = (Get-Command cmake -ErrorAc
 
 $stage = Join-Path $PSScriptRoot ('artifacts\taglib-' + [guid]::NewGuid().ToString('N'))
 try {
+    Write-Host "Preparing TagLib $($taglib.Version)..."
     [IO.Directory]::CreateDirectory($stage) | Out-Null
     # Windows' bsdtar unpacks .tar.gz without extra tools.
     & tar.exe -xzf $taglib.Path -C $stage
@@ -59,14 +61,17 @@ try {
     # The pinned utfcpp is used instead of the copy TagLib bundles. The static CRT
     # keeps tag.dll free of the Visual C++ redistributable, like wplayer.exe;
     # TagLib's ENABLE_STATIC_RUNTIME flag rewrite is ignored by CMake 3.15+.
+    Write-Host 'Configuring TagLib...'
     & $cmake -S $source -B $build -G 'Visual Studio 17 2022' -A x64 `
         -DBUILD_SHARED_LIBS=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DWITH_ZLIB=OFF `
         -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF `
-        "-Dutf8cpp_INCLUDE_DIR=$utfcppSource" "-DCMAKE_INSTALL_PREFIX=$install" | Out-Null
+        "-Dutf8cpp_INCLUDE_DIR=$utfcppSource" "-DCMAKE_INSTALL_PREFIX=$install"
     if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) configuration failed." }
-    & $cmake --build $build --config Release --parallel -- /nologo /v:quiet | Out-Host
+    Write-Host 'Building TagLib (this can take a few minutes)...'
+    & $cmake --build $build --config Release --parallel -- /nologo /v:minimal
     if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) build failed." }
-    & $cmake --install $build --config Release | Out-Null
+    Write-Host 'Installing TagLib...'
+    & $cmake --install $build --config Release
     if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) install failed." }
     foreach ($name in @('bin\tag.dll', 'lib\tag.lib', 'include\taglib\fileref.h')) {
         if (-not (Test-Path -LiteralPath (Join-Path $install $name))) { throw "TagLib install is incomplete: $name" }
