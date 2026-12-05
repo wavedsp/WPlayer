@@ -51,17 +51,19 @@ public:
     bool detached = false;
     Task get_return_object() { return Task(std::coroutine_handle<promise_type>::from_promise(*this)); }
     std::suspend_always initial_suspend() noexcept { return {}; }
+    // A detached task does not suspend at the end, so the frame frees itself.
+    // Destroying it inside await_suspend is unsafe: MSVC stores the returned
+    // handle in the frame after await_suspend's body, a write to freed memory.
     struct Final {
-      bool await_ready() noexcept { return false; }
-      std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type> self) noexcept {
-        promise_type& promise = self.promise();
-        if (promise.continuation) return promise.continuation;
-        if (promise.detached) self.destroy();
+      promise_type* promise;
+      bool await_ready() noexcept { return promise->detached; }
+      std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type>) noexcept {
+        if (promise->continuation) return promise->continuation;
         return std::noop_coroutine();
       }
       void await_resume() noexcept {}
     };
-    Final final_suspend() noexcept { return {}; }
+    Final final_suspend() noexcept { return { this }; }
     void return_void() {}
     void unhandled_exception() { error = std::current_exception(); }
   };
