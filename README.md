@@ -107,9 +107,8 @@ unpin it and pin the updated Start menu shortcut once. Setup does not edit pins
 or delete Windows' icon-cache files.
 
 Neither application needs a separate runtime, so setup has no prerequisite step
-and downloads nothing. WPlayer is native with a static C++ runtime; WinSap's
-Visual C++ runtime DLLs are included app-locally with their redistribution
-notice. Upgrading from 1.x replaces the WPlayer files listed in the old
+and downloads nothing. Both applications are native and use a static C++
+runtime. Upgrading from 1.x replaces the WPlayer files listed in the old
 installation's payload; a .NET Desktop Runtime that 1.x setup installed stays
 installed for other apps and can be removed separately.
 This build is unsigned, so Windows may show an unknown-publisher warning.

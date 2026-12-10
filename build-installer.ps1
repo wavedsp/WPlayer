@@ -22,7 +22,7 @@ if ($SkipBuild -and -not (Test-Path -LiteralPath $winSapExecutable -PathType Lea
 $output = Join-Path $PSScriptRoot 'artifacts\installer'
 $tools = Join-Path $PSScriptRoot 'artifacts\installer-tools'
 $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio 2022 C++ build tools are required to package the WinSap runtime.' }
+if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio 2022 C++ build tools are required to build WinSap.' }
 $vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'Visual Studio C++ build tools could not be located.' }
 
@@ -46,11 +46,6 @@ if (-not $CompilerPath) {
     }
 }
 if (-not (Test-Path -LiteralPath $CompilerPath)) { throw "NSIS compiler not found: $CompilerPath" }
-
-$redist = Get-ChildItem (Join-Path $vs 'VC\Redist\MSVC') -Directory | Where-Object {
-    $_.Name -match '^\d+\.\d+\.\d+$' -and (Test-Path -LiteralPath (Join-Path $_.FullName 'x64\Microsoft.VC143.CRT'))
-} | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-if (-not $redist) { throw 'The Visual Studio x64 Microsoft.VC143.CRT redistributable directory is missing.' }
 
 [IO.Directory]::CreateDirectory($output) | Out-Null
 $stage = Join-Path $output ('staging-' + [guid]::NewGuid().ToString('N'))
@@ -98,14 +93,6 @@ try {
         Copy-Item -LiteralPath (Join-Path $WinSapRoot $name) -Destination (Join-Path $winsap $name)
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE') -Destination (Join-Path $stage 'LICENSE')
-    foreach ($dll in Get-ChildItem (Join-Path $redist.FullName 'x64\Microsoft.VC143.CRT') -Filter '*.dll' -File) {
-        Copy-Item -LiteralPath $dll.FullName -Destination (Join-Path $winsap $dll.Name)
-    }
-    foreach ($name in @('msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll')) {
-        if (-not (Test-Path -LiteralPath (Join-Path $winsap $name))) { throw "A required native runtime is missing: $name" }
-    }
-    [IO.Directory]::CreateDirectory((Join-Path $winsap 'licenses')) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'installer\MSVC-RUNTIME-NOTICE.txt') -Destination (Join-Path $winsap 'licenses')
 
     $files = @(Get-ChildItem -LiteralPath $stage -File -Recurse | Where-Object {
         -not $_.FullName.StartsWith($prerequisites + '\', [StringComparison]::OrdinalIgnoreCase)
@@ -167,7 +154,7 @@ try {
         "/DOUTPUT_FILE=$installer" (Join-Path $PSScriptRoot 'installer\WaveDSP.nsi') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
     $release = [pscustomobject]@{
-        Version = $Version; Runtime = "None: native x64 WPlayer with a static C++ runtime; WinSap ships its Visual C++ runtime DLLs"
+        Version = $Version; Runtime = "None: native x64 WPlayer and WinSap with static C++ runtimes"
         Installer = (Split-Path -Leaf $installer)
         SHA256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
         Files = @($manifest)

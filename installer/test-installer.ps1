@@ -311,10 +311,6 @@ function Smoke-App([string]$Path) {
             finally { $icon.Dispose() }
         }
     }
-    if ([IO.Path]::GetFileName($Path) -eq 'winsap.exe') {
-        $crt = @($process.Modules | Where-Object ModuleName -eq 'MSVCP140.dll')
-        Assert ($crt.Count -eq 1 -and $crt[0].FileName -eq (Join-Path (Split-Path $Path -Parent) 'msvcp140.dll')) 'WinSap uses its bundled app-local C++ runtime'
-    }
     Assert ($process.CloseMainWindow()) "Installed app accepts normal close: $Path"
     Assert ($process.WaitForExit(10000) -and $process.ExitCode -eq 0) "Installed app closes normally: $Path"
 }
@@ -324,6 +320,8 @@ $manifestPath = Join-Path (Split-Path $Staging -Parent) "wavedsp-audio-$Version-
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 
 try {
+    $winSapDlls = @($manifest.Files | Where-Object { $_.Path -match '^WinSap\\.*\.dll$' })
+    Assert (-not $winSapDlls.Count) 'WinSap payload does not include DLLs'
     Assert (-not (Test-Path $registryPath)) 'Test uninstall registration starts absent'
     Run-Setup $normal "/S /ALLUSERS /D=$install" 740
     Assert (-not (Test-Path -LiteralPath $install)) 'Unelevated silent all-users installation fails without writing files'
