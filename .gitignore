@@ -4,4 +4,6 @@
 artifacts/
 *.user
 /out/
+/out-arm64/
+/bin-arm64/
 /native/

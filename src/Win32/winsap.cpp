@@ -52,7 +52,12 @@ std::optional<std::wstring> FindExecutable(const std::wstring& configured, std::
     for (const std::wstring& previous : seen) duplicate = duplicate || EqualsIgnoreCase(previous, normalized);
     if (duplicate) continue;
     seen.push_back(normalized);
-    for (const wchar_t* relative : { L"winsap.exe", L"bin\\x64\\Release\\winsap.exe", L"bin\\x64\\Debug\\winsap.exe",
+    for (const wchar_t* relative : { L"winsap.exe",
+#if defined(_M_ARM64)
+           // A native WinSap first; Windows on ARM also runs the x64 build under emulation.
+           L"bin\\arm64\\Release\\winsap.exe", L"bin\\arm64\\Debug\\winsap.exe",
+#endif
+           L"bin\\x64\\Release\\winsap.exe", L"bin\\x64\\Debug\\winsap.exe",
            L"bin\\x86\\Release\\winsap32.exe" }) {
       const std::wstring candidate = CombinePath(normalized, relative);
       if (FileExists(candidate)) return candidate;

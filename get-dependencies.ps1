@@ -1,15 +1,18 @@
-param()
+param(
+    [ValidateSet('x64', 'ARM64')]
+    [string]$Architecture = 'x64'
+)
 # Provides the TagLib and utfcpp sources and builds tag.dll into the git-ignored
-# native\taglib folder. Each archive comes from the download cache, the
-# WAVEDSP_DEPS_MIRROR folder or its pinned URL (all checked against the SHA-256 in
-# native-dependencies.json). If a pinned archive has disappeared upstream, the
-# newest version is used with a warning, and if nothing works the script stops with
-# an error saying what to do (download-helper.ps1). A stamp file keeps later builds
-# from rebuilding an unchanged TagLib.
+# native\taglib folder (native\arm64\taglib for -Architecture ARM64). Each archive
+# comes from the download cache, the WAVEDSP_DEPS_MIRROR folder or its pinned URL
+# (all checked against the SHA-256 in native-dependencies.json). If a pinned archive
+# has disappeared upstream, the newest version is used with a warning, and if nothing
+# works the script stops with an error saying what to do (download-helper.ps1). A
+# stamp file keeps later builds from rebuilding an unchanged TagLib.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'native-dependencies.json') -Raw | ConvertFrom-Json
-$native = Join-Path $PSScriptRoot 'native'
+$native = Join-Path $PSScriptRoot $(if ($Architecture -eq 'x64') { 'native' } else { 'native\arm64' })
 $cache = Join-Path $PSScriptRoot 'artifacts\downloads'
 $install = Join-Path $native 'taglib'
 . (Join-Path $PSScriptRoot 'download-helper.ps1')
@@ -27,25 +30,23 @@ $utfcpp = Get-Dependency -Name 'utfcpp' -Entry $lock.utfcpp -Cache $cache -FileN
     }
 }
 
-$stampText = "taglib $($taglib.Version) $($taglib.Sha256); utfcpp $($utfcpp.Version) $($utfcpp.Sha256)"
+$stampText = "taglib $($taglib.Version) $($taglib.Sha256); utfcpp $($utfcpp.Version) $($utfcpp.Sha256); $Architecture"
 $stamp = Join-Path $install 'dependency.stamp'
 if ((Test-Path -LiteralPath (Join-Path $install 'bin\tag.dll')) -and (Test-Path -LiteralPath $stamp) -and
     ((Get-Content -LiteralPath $stamp -Raw).Trim() -eq $stampText)) {
-    Write-Output "TagLib $($taglib.Version) is ready."
+    Write-Output "TagLib $($taglib.Version) ($Architecture) is ready."
     return
 }
 
-$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-$vs = if (Test-Path -LiteralPath $vswhere) {
-    & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-}
-if (-not $vs) { throw 'Visual Studio with the C++ desktop workload (MSVC x64) is required.' }
-$cmake = Join-Path $vs 'Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe'
-if (-not (Test-Path -LiteralPath $cmake)) { $cmake = (Get-Command cmake -ErrorAction Stop).Source }
+. (Join-Path $PSScriptRoot 'vs-helper.ps1')
+$msvc = Find-Msvc $Architecture
+if (-not $msvc) { throw "No MSVC $Architecture compiler is installed; add it in the Visual Studio Installer." }
 
 $stage = Join-Path $PSScriptRoot ('artifacts\taglib-' + [guid]::NewGuid().ToString('N'))
+$previousTools = $env:VCToolsVersion
+$env:VCToolsVersion = $msvc
 try {
-    Write-Host "Preparing TagLib $($taglib.Version)..."
+    Write-Host "Preparing TagLib $($taglib.Version) ($Architecture)..."
     [IO.Directory]::CreateDirectory($stage) | Out-Null
     # Windows' bsdtar unpacks .tar.gz without extra tools.
     & tar.exe -xzf $taglib.Path -C $stage
@@ -62,7 +63,7 @@ try {
     # keeps tag.dll free of the Visual C++ redistributable, like wplayer.exe;
     # TagLib's ENABLE_STATIC_RUNTIME flag rewrite is ignored by CMake 3.15+.
     Write-Host 'Configuring TagLib...'
-    & $cmake -S $source -B $build -G 'Visual Studio 17 2022' -A x64 `
+    & $cmake -S $source -B $build -G $generator -A $Architecture "-DCMAKE_GENERATOR_INSTANCE=$vs" `
         -DBUILD_SHARED_LIBS=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DWITH_ZLIB=OFF `
         -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BINDINGS=OFF `
         "-Dutf8cpp_INCLUDE_DIR=$utfcppSource" "-DCMAKE_INSTALL_PREFIX=$install"
@@ -79,7 +80,8 @@ try {
     [IO.File]::WriteAllText($stamp, $stampText)
 }
 finally {
+    $env:VCToolsVersion = $previousTools
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 }
 $note = if ($taglib.Pinned -and $utfcpp.Pinned) { 'Verified and built' } else { 'Built (not all pinned, see the warnings above)' }
-Write-Output "$note TagLib $($taglib.Version) (tag.dll)."
+Write-Output "$note TagLib $($taglib.Version) (tag.dll, $Architecture)."

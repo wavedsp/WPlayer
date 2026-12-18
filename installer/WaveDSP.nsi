@@ -14,6 +14,9 @@ SetDatablockOptimize on
 !ifndef PRODUCT_NAME
   !define PRODUCT_NAME "WaveDSP"
 !endif
+!ifndef ARCH
+  !define ARCH "x64"
+!endif
 !ifndef PRODUCT_KEY
   !define PRODUCT_KEY "WaveDSP"
 !endif
@@ -28,7 +31,7 @@ BrandingText "WinSap and WPlayer"
 !define MUI_UNICON "${PAYLOAD}\WPlayer\wplayer.ico"
 VIProductVersion "${VERSION}.0"
 VIAddVersionKey "ProductName" "${PRODUCT_NAME}"
-VIAddVersionKey "FileDescription" "WinSap and WPlayer installer"
+VIAddVersionKey "FileDescription" "WinSap and WPlayer installer (${ARCH})"
 VIAddVersionKey "FileVersion" "${VERSION}"
 VIAddVersionKey "LegalCopyright" "Copyright (c) 2026 Tian Wang"
 ShowInstDetails show
@@ -61,11 +64,19 @@ Function .onInit
     SetErrorLevel 1633
     Quit
   ${EndIf}
-  ${IfNot} ${IsNativeAMD64}
-    MessageBox MB_OK|MB_ICONSTOP "This installer requires x64 Windows. ARM64 and 32-bit Windows are not supported." /SD IDOK
+!if "${ARCH}" == "ARM64"
+  ${IfNot} ${IsNativeARM64}
+    MessageBox MB_OK|MB_ICONSTOP "This installer is for Windows on ARM (ARM64). Use the x64 installer on x64 Windows." /SD IDOK
     SetErrorLevel 1633
     Quit
   ${EndIf}
+!else
+  ${IfNot} ${IsNativeAMD64}
+    MessageBox MB_OK|MB_ICONSTOP "This installer requires x64 Windows. Use the ARM64 installer on Windows on ARM; 32-bit Windows is not supported." /SD IDOK
+    SetErrorLevel 1633
+    Quit
+  ${EndIf}
+!endif
   StrCpy $Scope "AllUsers"
   StrCpy $UserDefaultDirectory "$LOCALAPPDATA\Programs\wavedsp"
   StrCpy $ForcedScope "0"

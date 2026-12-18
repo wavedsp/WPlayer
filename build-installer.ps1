@@ -3,6 +3,8 @@ param(
     [string]$Version = '2.0.0',
     [string]$WinSapRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'winsap'),
     [string]$CompilerPath,
+    [ValidateSet('x64', 'ARM64')]
+    [string]$Architecture = 'x64',
     [switch]$SkipBuild,
     [switch]$KeepStaging
 )
@@ -15,16 +17,20 @@ foreach ($relative in @('src\winsap.sln','src\common\wsap.ico','LICENSE','THIRD_
     }
 }
 $WinSapRoot = (Resolve-Path -LiteralPath $WinSapRoot).ProviderPath
-$winSapExecutable = Join-Path $WinSapRoot 'bin\x64\Release\winsap.exe'
+# The x64 installer packages bin\ and WinSap's x64 build; the ARM64 one bin-arm64\ and WinSap's ARM64 build.
+$arch = $Architecture.ToLowerInvariant()
+$winSapExecutable = Join-Path $WinSapRoot "bin\$arch\Release\winsap.exe"
 if ($SkipBuild -and -not (Test-Path -LiteralPath $winSapExecutable -PathType Leaf)) {
-    throw "WinSap Release x64 output is missing: $winSapExecutable. Run build-installer.ps1 without -SkipBuild to build both apps."
+    throw "WinSap Release $Architecture output is missing: $winSapExecutable. Run build-installer.ps1 without -SkipBuild to build both apps."
 }
+# PE machine type of an executable: 0x8664 for x64, 0xAA64 for ARM64.
+function Get-PeMachine([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    return [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+}
+$machine = if ($Architecture -eq 'x64') { 0x8664 } else { 0xAA64 }
 $output = Join-Path $PSScriptRoot 'artifacts\installer'
 $tools = Join-Path $PSScriptRoot 'artifacts\installer-tools'
-$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
-if (-not (Test-Path -LiteralPath $vswhere)) { throw 'Visual Studio 2022 C++ build tools are required to build WinSap.' }
-$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-if ($LASTEXITCODE -ne 0 -or -not $vs) { throw 'Visual Studio C++ build tools could not be located.' }
 
 if (-not $CompilerPath) {
     $command = Get-Command makensis.exe -ErrorAction SilentlyContinue
@@ -55,24 +61,27 @@ $prerequisites = Join-Path $stage '.prerequisites'
 foreach ($directory in @($stage, $player, $winsap, $prerequisites)) { [IO.Directory]::CreateDirectory($directory) | Out-Null }
 try {
     if (-not $SkipBuild) {
-        & (Join-Path $PSScriptRoot 'build.ps1') -Publish | Out-Host
-        $msbuild = Join-Path $vs 'MSBuild\Current\Bin\MSBuild.exe'
-        & $msbuild (Join-Path $WinSapRoot 'src\winsap.sln') /p:Configuration=Release /p:Platform=x64 /nologo /v:minimal | Out-Host
-        if ($LASTEXITCODE -ne 0) { throw 'WinSap Release x64 build failed.' }
+        if ($Architecture -eq 'x64') { & (Join-Path $PSScriptRoot 'build.ps1') -Publish -NoArm64 | Out-Host }
+        else { & (Join-Path $PSScriptRoot 'build.ps1') -Publish | Out-Host }
+        # WinSap's build.ps1 picks the Visual Studio toolset and MSVC version; it throws on failure.
+        & (Join-Path $WinSapRoot 'build.ps1') -Configuration Release -Platform $Architecture | Out-Host
     }
-    $published = Join-Path $PSScriptRoot 'bin'
+    $published = Join-Path $PSScriptRoot $(if ($Architecture -eq 'x64') { 'bin' } else { 'bin-arm64' })
     if (-not (Test-Path -LiteralPath $winSapExecutable -PathType Leaf)) {
-        throw "WinSap build did not produce the expected Release x64 executable: $winSapExecutable"
+        throw "WinSap build did not produce the expected Release $Architecture executable: $winSapExecutable"
     }
     foreach ($name in @('wplayer.exe','tag.dll','wplayer.ico','LICENSE','licenses\TagLib-LGPL-2.1.txt','licenses\TagLib-NOTICE.txt')) {
         if (-not (Test-Path -LiteralPath (Join-Path $published $name))) { throw "WPlayer publish is incomplete: $name. Run build.ps1 -Publish." }
+    }
+    foreach ($path in @((Join-Path $published 'wplayer.exe'), (Join-Path $published 'tag.dll'), $winSapExecutable)) {
+        if ((Get-PeMachine $path) -ne $machine) { throw "$path is not an $Architecture binary. Run build.ps1 -Publish." }
     }
     # WPlayer 2.0 is native; a 1.x publish left in bin would ship a .NET app that needs a runtime the installer no longer provides.
     foreach ($name in @('wplayer.dll','wplayer.runtimeconfig.json','wplayer_native.dll','TagLibSharp.dll','coreclr.dll','hostfxr.dll')) {
         if (Test-Path -LiteralPath (Join-Path $published $name)) { throw "bin still holds the .NET 1.x file $name. Run build.ps1 -Publish." }
     }
     $productVersion = (Get-Item -LiteralPath (Join-Path $published 'wplayer.exe')).VersionInfo.ProductVersion
-    if ($productVersion -ne $Version) { throw "bin\wplayer.exe is version $productVersion, not $Version. Run build.ps1 -Publish." }
+    if ($productVersion -ne $Version) { throw "$published\wplayer.exe is version $productVersion, not $Version. Run build.ps1 -Publish." }
     Get-ChildItem -LiteralPath $published | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $player -Recurse
     }
@@ -149,17 +158,18 @@ try {
         @{ Name='check-files.nsh'; Lines=$checkLines })) {
         [IO.File]::WriteAllLines((Join-Path $prerequisites $entry.Name), [string[]]$entry.Lines, $encoding)
     }
-    $installer = Join-Path $output "wavedsp-audio-setup-$Version-x64.exe"
-    & $CompilerPath /NOCONFIG /V2 "/DPAYLOAD=$stage" "/DVERSION=$Version" `
+    $installer = Join-Path $output "wavedsp-audio-setup-$Version-$arch.exe"
+    & $CompilerPath /NOCONFIG /V2 "/DPAYLOAD=$stage" "/DVERSION=$Version" "/DARCH=$Architecture" `
         "/DOUTPUT_FILE=$installer" (Join-Path $PSScriptRoot 'installer\WaveDSP.nsi') | Out-Host
     if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
     $release = [pscustomobject]@{
-        Version = $Version; Runtime = "None: native x64 WPlayer and WinSap with static C++ runtimes"
+        Version = $Version; Runtime = "None: native $Architecture WPlayer and WinSap with static C++ runtimes"
         Installer = (Split-Path -Leaf $installer)
         SHA256 = (Get-FileHash -LiteralPath $installer -Algorithm SHA256).Hash
         Files = @($manifest)
     }
-    [IO.File]::WriteAllText((Join-Path $output "wavedsp-audio-$Version-manifest.json"),
+    $manifestName = if ($Architecture -eq 'x64') { "wavedsp-audio-$Version-manifest.json" } else { "wavedsp-audio-$Version-$arch-manifest.json" }
+    [IO.File]::WriteAllText((Join-Path $output $manifestName),
         ($release | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
     [pscustomobject]@{ Installer=$installer; Compiler=$CompilerPath; Staging=$stage }
 }

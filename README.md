@@ -38,15 +38,27 @@ Launch `bin\wplayer.exe`. Copy the **entire `bin` folder** when moving WPlayer
 to another computer: keep `tag.dll`, `wplayer.ico`, `LICENSE` and the `licenses`
 folder with the executable. WPlayer uses a statically linked C++ runtime, so no
 .NET or Visual C++ runtime installation is needed.
-Requires x64 Windows 10/11. Windows N editions need the Windows Media Feature
+Requires x64 Windows 10/11; Windows on ARM PCs use the native ARM64 build from
+`bin-arm64` (same layout). Windows N editions need the Windows Media Feature
 Pack for the native codecs.
 
-Building requires Visual Studio 2022 or Build Tools with **Desktop development
-with C++** (MSVC v143, a Windows SDK and its bundled CMake). No .NET SDK is
-needed. `build.ps1` first runs `get-dependencies.ps1`, which downloads the TagLib
+Building requires Visual Studio 2022 or newer, or Build Tools, with **Desktop development
+with C++** (MSVC, a Windows SDK and its bundled CMake). No .NET SDK is
+needed. `build.ps1` and `get-dependencies.ps1` pick the CMake generator for the
+Visual Studio found and the newest installed MSVC with an x64 compiler; when either
+changes, `out\` is reconfigured from scratch (see `out\wplayer-toolset.txt`).
+`build.ps1` first runs `get-dependencies.ps1`, which downloads the TagLib
 2.3.2 and utfcpp 4.2.1 source archives pinned in `native-dependencies.json`,
 verifies their SHA-256 hashes, and builds `tag.dll` once into the git-ignored
 `native\` folder. CMake then builds into the git-ignored `out\` folder.
+
+When the Visual Studio component **MSVC C++ ARM64/ARM64EC build tools**
+(`Microsoft.VisualStudio.Component.VC.Tools.ARM64`) is installed, `build.ps1`
+also builds a native ARM64 WPlayer: an ARM64 `tag.dll` goes to `native\arm64`,
+the app to `out-arm64`, and `-Publish` stages it in `bin-arm64`. Without those
+tools it prints a warning and builds x64 only; `-NoArm64` skips it. ARM64 tests
+cannot run on an x64 PC, so `-Test` covers the x64 build. On ARM64, WPlayer
+looks for WinSap's `bin\arm64` build before the x64 one.
 
 Each archive is taken, in order, from the `artifacts\downloads` cache, from the
 folder named by the `WAVEDSP_DEPS_MIRROR` environment variable, or from its
@@ -63,7 +75,8 @@ GitHub API rate limit is hit.
 ```powershell
 .\build.ps1                  # Release build in out\Release
 .\build.ps1 -Test            # Build and run the native ctest suites
-.\build.ps1 -Publish         # Stage wplayer.exe, tag.dll, icon and licenses in bin
+.\build.ps1 -Publish         # Stage wplayer.exe, tag.dll, icon and licenses in bin (and bin-arm64)
+.\build.ps1 -NoArm64         # x64 only
 .\build.ps1 -Portable        # Compatibility alias for -Publish
 .\build.ps1 -Configuration Debug -Test
 ```
@@ -131,6 +144,7 @@ Run from `C:\projects\wavedsp\wplayer`:
 .\build-installer.ps1                 # Build both apps and package Release x64
 .\build-installer.ps1 -Version 2.0.1   # Set the installer version (must match wplayer.exe)
 .\build-installer.ps1 -SkipBuild       # Package existing bin and WinSap Release output
+.\build-installer.ps1 -Architecture ARM64  # Windows on ARM installer from bin-arm64 and WinSap's ARM64 build
 ```
 
 The script uses an installed NSIS compiler or downloads a SHA-256-verified
@@ -143,6 +157,11 @@ The default WinSap path is resolved relative to this script, not the current
 working directory or an old `C:\projects\winsap` checkout. A normal installer
 build runs `build.ps1 -Publish` and builds the sibling WinSap solution,
 then packages `bin` and that checkout's `bin\x64\Release\winsap.exe` and icon.
+`-Architecture ARM64` packages `bin-arm64` and `bin\arm64\Release\winsap.exe`
+instead, into `wavedsp-audio-setup-<version>-arm64.exe` (manifest
+`wavedsp-audio-<version>-arm64-manifest.json`). Each installer checks that its
+binaries are of its architecture and refuses to run on the other kind of Windows;
+both install the same product, so one replaces the other.
 Missing WinSap inputs, an incomplete `bin`, a `bin` still holding 1.x .NET
 files, or a `wplayer.exe` whose version differs from `-Version` fail explicitly.
 Use the normal build for releases. `-SkipBuild` intentionally reuses existing
