@@ -98,8 +98,8 @@ PowerShell; no image editor is required.
 
 ## WaveDSP Audio installer
 
-`artifacts\installer\wavedsp-audio-setup-2.0.0-x64.exe` installs both applications.
-The audio bundle contains WinSap 3.0.0 and WPlayer 2.0.0; the `wavedsp-audio`
+`artifacts\installer\wavedsp-audio-setup-<version>-x64.exe` installs both applications.
+The audio bundle contains WinSap and WPlayer; the `wavedsp-audio`
 filename distinguishes it from the `wavedsp-vista` image/video bundle.
 Windows Installed apps lists this bundle as **WaveDSP Audio (WPlayer and WinSap)**,
 separately from **WaveDSP WVista (WinIPV and WinVMP)**. The existing registration identity is retained
@@ -142,7 +142,7 @@ Run from `C:\projects\wavedsp\wplayer`:
 
 ```powershell
 .\build-installer.ps1                 # Build both apps and package Release x64
-.\build-installer.ps1 -Version 2.0.1   # Set the installer version (must match wplayer.exe)
+.\build-installer.ps1 -Version 2.0.1   # Override the installer version (must match wplayer.exe)
 .\build-installer.ps1 -SkipBuild       # Package existing bin and WinSap Release output
 .\build-installer.ps1 -Architecture ARM64  # Windows on ARM installer from bin-arm64 and WinSap's ARM64 build
 ```
@@ -164,6 +164,9 @@ binaries are of its architecture and refuses to run on the other kind of Windows
 both install the same product, so one replaces the other.
 Missing WinSap inputs, an incomplete `bin`, a `bin` still holding 1.x .NET
 files, or a `wplayer.exe` whose version differs from `-Version` fail explicitly.
+The version is set in one place, the three numbers in `src\Win32\version.h`.
+The About dialog, VERSIONINFO, CMake's `project(VERSION)`, the manifest and
+the installer's default `-Version` all take it from there.
 Use the normal build for releases. `-SkipBuild` intentionally reuses existing
 published WPlayer and WinSap binaries, which may be stale after source changes.
 
@@ -369,8 +372,8 @@ File and playlist popup menus use the same palette throughout, without a separat
 light-colored icon gutter behind their labels.
 The application and taskbar icon use the WinSap flower logo with its grey
 background made transparent, packaged at multiple sizes for Windows DPI scaling.
-**Help > About WPlayer** shows the flower icon, the application version (currently
-**2.0.0**), copyright and author in a themed dialog laid out like WinSap's.
+**Help > About WPlayer** shows the flower icon, the application version,
+copyright and author in a themed dialog laid out like WinSap's.
 **Help > Help Topics** (F1) opens a scrollable guide to the panels, playing modes,
 formats, lyrics and every shortcut key, in the current light/dark theme.
 

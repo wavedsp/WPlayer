@@ -1,5 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
-project(WPlayer VERSION 2.0.0 LANGUAGES CXX RC)
+# The version is set only in src/Win32/version.h.
+file(STRINGS src/Win32/version.h WPLAYER_VERSION_LINES REGEX "^#define WPLAYER_VERSION_(MAJOR|MINOR|PATCH) +[0-9]+")
+string(REGEX REPLACE ".*MAJOR +([0-9]+).*MINOR +([0-9]+).*PATCH +([0-9]+).*" "\\1.\\2.\\3" WPLAYER_VERSION "${WPLAYER_VERSION_LINES}")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/Win32/version.h)
+project(WPlayer VERSION ${WPLAYER_VERSION} LANGUAGES CXX RC)
 
 if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
   message(FATAL_ERROR "WPlayer requires 64-bit Windows (x64 or ARM64).")
@@ -59,7 +63,9 @@ add_library(wplayer_ui STATIC
 )
 target_link_libraries(wplayer_ui PUBLIC wplayer_core comctl32 comdlg32 shell32 dwmapi uxtheme d2d1 dwrite wtsapi32 advapi32)
 
+configure_file(src/Win32/app.manifest.in "${CMAKE_CURRENT_BINARY_DIR}/resources/app.manifest" @ONLY)
 add_executable(wplayer WIN32 src/Win32/main.cpp src/Win32/app.rc)
+target_include_directories(wplayer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/resources")
 target_link_libraries(wplayer PRIVATE wplayer_ui)
 # The manifest is embedded by app.rc; keep the linker from adding a second one.
 target_link_options(wplayer PRIVATE /MANIFEST:NO)

@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+$')]
-    [string]$Version = '2.0.0',
+    [string]$Version,
     [string]$WinSapRoot = (Join-Path (Split-Path $PSScriptRoot -Parent) 'winsap'),
     [string]$CompilerPath,
     [ValidateSet('x64', 'ARM64')]
@@ -10,6 +10,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $Version) {
+    # The version is set only in src\Win32\version.h.
+    $header = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'src\Win32\version.h')
+    $Version = (@('MAJOR', 'MINOR', 'PATCH') | ForEach-Object { [regex]::Match($header, "WPLAYER_VERSION_$_\s+(\d+)").Groups[1].Value }) -join '.'
+}
 $ProgressPreference = 'SilentlyContinue'
 foreach ($relative in @('src\winsap.sln','src\common\wsap.ico','LICENSE','THIRD_PARTY_NOTICES.md')) {
     if (-not (Test-Path -LiteralPath (Join-Path $WinSapRoot $relative) -PathType Leaf)) {

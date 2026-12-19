@@ -1,10 +1,15 @@
 param(
     [Parameter(Mandatory=$true)][string]$Staging,
     [Parameter(Mandatory=$true)][string]$Compiler,
-    [string]$Version = '2.0.0'
+    [string]$Version
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $Version) {
+    # The version is set only in ..\src\Win32\version.h.
+    $header = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot '..\src\Win32\version.h')
+    $Version = (@('MAJOR', 'MINOR', 'PATCH') | ForEach-Object { [regex]::Match($header, "WPLAYER_VERSION_$_\s+(\d+)").Groups[1].Value }) -join '.'
+}
 $id = [guid]::NewGuid().ToString('N')
 $testRoot = Join-Path (Split-Path $Staging -Parent) "test-$id"
 $product = "WaveDSP Installer Test $id"
