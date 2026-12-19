@@ -338,8 +338,7 @@ at least 1.1 seconds apart. Service errors are reported, not treated as no match
 Use downloaded content only where you have the necessary rights.
 
 **Optional NetEase Cloud Music lyrics** (off by default): enable
-**Also search NetEase Cloud Music for lyrics** under **Options > Audio and WinSap
-settings** (or **Appearance**; same dialog), stored as `"NetEaseLyrics": true` in
+**Also search NetEase Cloud Music for lyrics** under **Options > Settings**, stored as `"NetEaseLyrics": true` in
 `settings.json`. Lookups then also query `music.163.com` in parallel with LRCLIB;
 NetEase rows are tagged `[NetEase]`, and lyrics are fetched for the five best
 NetEase matches only. Only the title and artist are sent to NetEase. NetEase has
@@ -362,7 +361,7 @@ Provider documentation: `https://lrclib.net/docs`,
 
 ## Appearance
 
-Use **Options > Appearance** to select **Blue, Green, Red, Purple or Grey**.
+Use **Options > Settings** to select **Blue, Green, Red, Purple or Grey**.
 Playback control icons use accent-colored lines on transparent backgrounds.
 Playback-position and volume sliders, as well as playlist/file selection, follow
 the matching accent. Choose **Light**, **Dark** or **Follow
@@ -421,7 +420,7 @@ result. The detected list is what Add files, new playlists and drag-and-drop
 accept; tracks already in a playlist always load, and a type that is no longer
 available simply reports the usual playback error. Raw settings
 default to **16,000 Hz, mono, 16-bit little-endian signed PCM** like WinSap.
-Use Options > Audio and WinSap settings, or click the raw-format status readout,
+Use **Options > Settings**, or click the raw-format status readout,
 to choose 8,000-192,000 Hz, mono/stereo, and 8/16/24/32-bit integer PCM. Stereo raw
 data is interleaved left/right. 8-bit PCM is unsigned; the other depths are signed.
 Floating-point raw files are not supported. Raw format settings apply to every

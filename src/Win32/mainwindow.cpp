@@ -74,7 +74,6 @@ enum CommandId : UINT {
   PreviousCommand,
   NextCommand,
   SettingsCommand,
-  AppearanceCommand,
   LyricsCommand,
   AboutCommand,
   PlayCommand,
@@ -860,8 +859,7 @@ HMENU MainWindow::BuildMenu(int index)
     item(NextCommand, L"&Next track\tCtrl+Right");
     break;
   case 2:
-    item(SettingsCommand, L"&Audio and WinSap settings...");
-    item(AppearanceCommand, L"A&ppearance...");
+    item(SettingsCommand, L"&Settings...");
     separator();
     item(LyricsCommand, L"Show &lyrics", settings.showLyrics);
     separator();
@@ -887,11 +885,7 @@ void MainWindow::Command(UINT id)
   case StopCommand: playback->Stop(); break;
   case PreviousCommand: StartOperation(Advance(true)); break;
   case NextCommand: StartOperation(Advance()); break;
-  // 1.x opens the same settings dialog from both items.
-  case SettingsCommand:
-  case AppearanceCommand:
-    StartOperation(EditSettings());
-    break;
+  case SettingsCommand: StartOperation(EditSettings()); break;
   case LyricsCommand: ToggleLyrics(); break;
   case DetectFormatsCommand: DetectFormats(); break;
   case HelpCommand: ShowHelpTopics(hwnd, store.Root()); break;

@@ -257,7 +257,7 @@ void ShowHelpTopics(HWND owner, const std::wstring& library)
     L"Browsing another playlist does not change what is playing.\n"
     L"WAV, MP3, WMA and headerless RAW/PCM always play; AAC, AIFF, FLAC, M4A, MKA, Ogg and Opus play when "
     L"Windows has their codecs (**Options > Detect Supported Formats**). The RAW sample rate, channels and "
-    L"bits are set in **Options > Audio and WinSap settings**, or by clicking the RAW readout.\n"
+    L"bits are set in **Options > Settings**, or by clicking the RAW readout.\n"
 
     L"## Files and properties\n"
     L"Right-click a file for **Play**, **Open in WinSap**, **Show in Explorer**, **Edit file properties**, "
@@ -275,11 +275,11 @@ void ShowHelpTopics(HWND owner, const std::wstring& library)
     L"- The **refresh icon** fetches confident matches for the whole playlist, without renaming files or "
     L"replacing existing lyrics and pictures.\n"
     L"Lookups use LRCLIB for properties and lyrics, and MusicBrainz with the Cover Art Archive for "
-    L"pictures. NetEase Cloud Music lyrics can be added in **Options > Audio and WinSap settings**. Only "
+    L"pictures. NetEase Cloud Music lyrics can be added in **Options > Settings**. Only "
     L"titles, artists and albums are sent; nothing is fetched unless you ask.\n"
 
     L"## Appearance and WinSap\n"
-    L"**Options > Appearance** chooses Light, Dark or Follow system, and a Blue, Green, Red, Purple or "
+    L"**Options > Settings** chooses Light, Dark or Follow system, and a Blue, Green, Red, Purple or "
     L"Grey accent. **Open in WinSap** opens the original file in WinSap, found beside WPlayer or set in "
     L"Options.\n"
 
