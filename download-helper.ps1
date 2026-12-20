@@ -1,4 +1,4 @@
-# Shared by the build scripts (identical copies in winmdv, wplayer and wvista).
+# Shared by the build scripts (identical copies in winmdv, winmr, wplayer and wvista).
 #
 # Get-Download fetches one file, retrying transient failures. GitHub's release
 # CDN sometimes answers 502/504, so one failed request must not break a clean
@@ -13,8 +13,13 @@
 #   4. the pinned URL, verified against the pinned SHA-256;
 #   5. the newest upstream version (checked against the upstream SHA-256 digest when one is published).
 # Step 5 prints a warning and records its choice in <cache>\resolved-dependencies.json, so
-# later builds reuse the same file. If every step fails it throws an error that lists what
-# was tried and how to fix it.
+# later builds reuse the same file. When -LockFile names native-dependencies.json, steps 3
+# and 5 also pin the replacement there (version, url and sha256, plus an autoPinned note),
+# so nobody has to edit the JSON by hand; git diff shows the change for review. -PinFields
+# ({ param($version) [ordered]@{ field = value } }) refreshes other fields of the entry
+# that follow from the version; a $null value removes a field that can no longer be
+# derived, so the entry never describes the old build. If every
+# step fails it throws an error that lists what was tried and how to fix it.
 function Get-Download([string]$Url, [string]$Path, [int]$TimeoutSec = 180, [int]$Attempts = 5) {
     if (Test-Path -LiteralPath $Path) { return }
     $part = "$Path.part"
@@ -70,6 +75,44 @@ function Get-GitHubReleaseAsset([string]$Repo, [string]$AssetPattern, [string]$T
     $found | Select-Object -First $Count
 }
 
+# Rewrites the "<Name>": { ... } entry of $LockFile in place: version, url and sha256 get the
+# new values, $PinFields adds its fields, and an autoPinned note is added, so the rest of
+# the file keeps its formatting.
+function Set-PinnedDependency([string]$LockFile, [string]$Name, [string]$OldVersion, [string]$Version, [string]$Url, [string]$Sha256, [scriptblock]$PinFields) {
+    $text = [IO.File]::ReadAllText($LockFile)
+    $entry = [regex]::Match($text, '"' + [regex]::Escape($Name) + '"\s*:\s*\{[^{}]*\}')
+    if (-not $entry.Success) { Write-Warning "$($Name): no entry in $LockFile to pin."; return }
+    $block = $entry.Value
+    $note = "$((Get-Date).ToString('yyyy-MM-dd')) by get-dependencies.ps1: $OldVersion was no longer available. " +
+        'Check that the app works and that its other fields still match.'
+    $values = [ordered]@{ version = $Version; url = $Url; sha256 = $Sha256.ToLowerInvariant(); autoPinned = $note }
+    if ($PinFields) { $extra = & $PinFields $Version; foreach ($key in $extra.Keys) { $values[$key] = $extra[$key] } }
+    foreach ($key in $values.Keys) {
+        $pair = '"' + $key + '"\s*:\s*"(?:[^"\\]|\\.)*"'
+        if ($null -eq $values[$key]) {
+            # Take the comma before the pair (or after it when it is the first one) with it.
+            if ($block -match (',\s*' + $pair)) { $block = $block -replace (',\s*' + $pair), '' }
+            elseif ($block -match ($pair + '\s*,\s*')) { $block = $block -replace ($pair + '\s*,\s*'), '' }
+            continue
+        }
+        # ConvertTo-Json gives a correctly escaped JSON string literal.
+        $literal = ConvertTo-Json ([string]$values[$key]) -Compress
+        $field = '("' + $key + '"\s*:\s*)"(?:[^"\\]|\\.)*"'
+        if ($block -match $field) {
+            $block = [regex]::Replace($block, $field, { param($m) $m.Groups[1].Value + $literal })
+        } else {
+            # A new key goes first, with the indentation of the existing first key, so no comma moves.
+            $first = [regex]::Match($block, '\{(\r?\n)([ \t]*)')
+            $at = $first.Index + $first.Length
+            $block = $block.Substring(0, $at) + "`"$key`": $literal," + $first.Groups[1].Value + $first.Groups[2].Value + $block.Substring($at)
+        }
+    }
+    $updated = $text.Substring(0, $entry.Index) + $block + $text.Substring($entry.Index + $entry.Length)
+    $null = $updated | ConvertFrom-Json  # never write a file that no longer parses
+    [IO.File]::WriteAllText($LockFile, $updated, [Text.UTF8Encoding]::new($false))
+    Write-Warning "$Name $Version is now pinned in $LockFile (replacing $OldVersion). Review it with git diff before committing."
+}
+
 function Get-Dependency {
     param(
         [Parameter(Mandatory)][string]$Name,
@@ -77,7 +120,9 @@ function Get-Dependency {
         [Parameter(Mandatory)][scriptblock]$FileName, # { param($version) ... } -> cache file name
         [scriptblock]$Latest,                      # -> candidates (Version, Url, optional Sha256), newest first
         [Parameter(Mandatory)][string]$Cache,
-        [int]$TimeoutSec = 180
+        [int]$TimeoutSec = 180,
+        [string]$LockFile,                         # native-dependencies.json: pin a replacement version there
+        [scriptblock]$PinFields                    # { param($version) [ordered]@{ field = value or $null } } for the pinned entry
     )
     [IO.Directory]::CreateDirectory($Cache) | Out-Null
     function Result($version, $path, $hash, $url, $pinned) {
@@ -107,6 +152,10 @@ function Get-Dependency {
     if ($record -and $record.pinnedVersion -eq $Entry.version) {
         $path = Join-Path $Cache $record.file
         if ((Test-Path -LiteralPath $path) -and (Test-Sha256 $path $record.sha256)) {
+            if ($LockFile) {
+                Set-PinnedDependency $LockFile $Name $Entry.version $record.version $record.url $record.sha256 $PinFields
+                return Result $record.version $path $record.sha256 $record.url $true
+            }
             Write-Warning "$Name $($Entry.version) is unavailable; using $Name $($record.version), chosen on $($record.resolved). Update native-dependencies.json to pin it."
             return Result $record.version $path $record.sha256 $record.url $false
         }
@@ -150,8 +199,12 @@ function Get-Dependency {
                 })
                 $records | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $recordsPath -Encoding utf8
                 Write-Warning ("$Name $($Entry.version) is no longer available, so the newest version $($candidate.Version) is used instead.`n" +
-                    "  URL: $($candidate.Url)`n  SHA-256: $hash`n" +
-                    "  Check that the app works with it, then pin it in native-dependencies.json and update the third-party notices.")
+                    "  URL: $($candidate.Url)`n  SHA-256: $hash")
+                if ($LockFile) {
+                    Set-PinnedDependency $LockFile $Name $Entry.version $candidate.Version $candidate.Url $hash $PinFields
+                    return Result $candidate.Version $path $hash $candidate.Url $true
+                }
+                Write-Warning "  Check that the app works with it, then pin it in native-dependencies.json and update the third-party notices."
                 return Result $candidate.Version $path $hash $candidate.Url $false
             }
             catch { $latestErrors += "$Name $($candidate.Version): $($_.Exception.Message)" }

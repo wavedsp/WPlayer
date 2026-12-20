@@ -11,17 +11,18 @@ param(
 # stamp file keeps later builds from rebuilding an unchanged TagLib.
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'native-dependencies.json') -Raw | ConvertFrom-Json
+$lockFile = Join-Path $PSScriptRoot 'native-dependencies.json'
+$lock = Get-Content -LiteralPath $lockFile -Raw | ConvertFrom-Json
 $native = Join-Path $PSScriptRoot $(if ($Architecture -eq 'x64') { 'native' } else { 'native\arm64' })
 $cache = Join-Path $PSScriptRoot 'artifacts\downloads'
 $install = Join-Path $native 'taglib'
 . (Join-Path $PSScriptRoot 'download-helper.ps1')
 
 Write-Host 'Checking cached TagLib and utfcpp dependencies...'
-$taglib = Get-Dependency -Name 'taglib' -Entry $lock.taglib -Cache $cache -FileName { param($v) "taglib-$v.tar.gz" } -Latest {
+$taglib = Get-Dependency -Name 'taglib' -Entry $lock.taglib -LockFile $lockFile -Cache $cache -FileName { param($v) "taglib-$v.tar.gz" } -Latest {
     Get-GitHubReleaseAsset 'taglib/taglib' '^taglib-[\d.]+\.tar\.gz$'
 }
-$utfcpp = Get-Dependency -Name 'utfcpp' -Entry $lock.utfcpp -Cache $cache -FileName { param($v) "utfcpp-$v.tar.gz" } -Latest {
+$utfcpp = Get-Dependency -Name 'utfcpp' -Entry $lock.utfcpp -LockFile $lockFile -Cache $cache -FileName { param($v) "utfcpp-$v.tar.gz" } -Latest {
     # utfcpp releases carry no assets; GitHub's tag archive is the source.
     $release = Invoke-GitHubApi 'repos/nemtrif/utfcpp/releases/latest'
     [pscustomobject]@{

@@ -471,7 +471,16 @@ void ModalWindow::SetFrame(EditBox& box, const RectF& frame)
   const float s = Scale();
   RectF inner = frame.Inset(7, 5, 7, 5);
   if (!box.multiline) {
-    const float line = Gfx::LineHeight(TextStyle{});
+    // A single-line EDIT draws with the GDI font from the top of its client
+    // area; it must be at least tmHeight tall or descenders get clipped.
+    float line = Gfx::LineHeight(TextStyle{});
+    if (HDC dc = GetDC(box.hwnd)) {
+      const HGDIOBJ previous = SelectObject(dc, font);
+      TEXTMETRICW metrics{};
+      if (GetTextMetricsW(dc, &metrics)) line = std::max(line, static_cast<float>(metrics.tmHeight) / s);
+      SelectObject(dc, previous);
+      ReleaseDC(box.hwnd, dc);
+    }
     const float top = (frame.top + frame.bottom - line) / 2;
     inner = { frame.left + 7, top, frame.right - 7, top + line };
   }
