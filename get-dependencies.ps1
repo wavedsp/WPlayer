@@ -49,10 +49,10 @@ $env:VCToolsVersion = $msvc
 try {
     Write-Host "Preparing TagLib $($taglib.Version) ($Architecture)..."
     [IO.Directory]::CreateDirectory($stage) | Out-Null
-    # Windows' bsdtar unpacks .tar.gz without extra tools.
-    & tar.exe -xzf $taglib.Path -C $stage
+    # Windows' bsdtar unpacks .tar.gz without extra tools. Use its full path: Git's tar, if first on PATH, reads C: as a remote host.
+    & "$env:SystemRoot\System32\tar.exe" -xzf $taglib.Path -C $stage
     if ($LASTEXITCODE -ne 0) { throw "TagLib $($taglib.Version) extraction failed." }
-    & tar.exe -xzf $utfcpp.Path -C $stage
+    & "$env:SystemRoot\System32\tar.exe" -xzf $utfcpp.Path -C $stage
     if ($LASTEXITCODE -ne 0) { throw "utfcpp $($utfcpp.Version) extraction failed." }
     $source = Get-ChildItem -LiteralPath $stage -Directory -Filter 'taglib-*' | Select-Object -First 1 -ExpandProperty FullName
     $utfcppRoot = Get-ChildItem -LiteralPath $stage -Directory -Filter 'utfcpp-*' | Select-Object -First 1 -ExpandProperty FullName

@@ -42,6 +42,10 @@ Requires x64 Windows 10/11; Windows on ARM PCs use the native ARM64 build from
 `bin-arm64` (same layout). Windows N editions need the Windows Media Feature
 Pack for the native codecs.
 
+Run the build scripts in PowerShell 7 (`pwsh`). The `powershell` command always
+starts Windows PowerShell 5.1, even from a PowerShell 7 terminal; only the icon
+generator below uses it.
+
 Building requires Visual Studio 2022 or newer, or Build Tools, with **Desktop development
 with C++** (MSVC, a Windows SDK and its bundled CMake). No .NET SDK is
 needed. `build.ps1` and `get-dependencies.ps1` pick the CMake generator for the
