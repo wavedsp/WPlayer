@@ -19,12 +19,17 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <system_error>
+#include <thread>
+#include <utility>
+#include <vector>
 
 namespace wplayer {
 
 namespace {
 
-PlaybackService* timerOwner = nullptr;
+// The services with a running poll timer on this thread.
+thread_local std::vector<PlaybackService*> polled;
 
 std::wstring HResultText(HRESULT hr)
 {
@@ -68,20 +73,31 @@ PlaybackService::~PlaybackService()
   Close();
   initialized = true;
   StopTimer();
-  if (engine) WP_Destroy(engine);
-  engine = nullptr;
+  void* const released = std::exchange(engine, nullptr);
+  if (!released) return;
+  if (releaseInBackground) {
+    try {
+      std::thread([released] { WP_Destroy(released); }).detach();
+      return;
+    }
+    catch (const std::system_error&) {
+      // No thread to be had; wait for the engine here.
+    }
+  }
+  WP_Destroy(released);
 }
 
 void CALLBACK PlaybackService::TimerProc(HWND, UINT, UINT_PTR id, DWORD)
 {
-  if (timerOwner && timerOwner->timer == id) timerOwner->Poll();
+  const auto owner = std::find_if(polled.begin(), polled.end(), [id](const PlaybackService* service) { return service->timer == id; });
+  if (owner != polled.end()) (*owner)->Poll();
 }
 
 void PlaybackService::StartTimer()
 {
   if (timer) return;
-  timerOwner = this;
   timer = SetTimer(nullptr, 0, 15, TimerProc);
+  if (timer) polled.push_back(this);
 }
 
 void PlaybackService::StopTimer()
@@ -89,6 +105,7 @@ void PlaybackService::StopTimer()
   if (!timer) return;
   KillTimer(nullptr, timer);
   timer = 0;
+  std::erase(polled, this);
 }
 
 void PlaybackService::Raise(const std::function<void()>& handler)

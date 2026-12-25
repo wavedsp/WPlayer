@@ -48,7 +48,8 @@ const char* TransportPath(wchar_t glyph)
 
 ID2D1PathGeometry* TransportShape(wchar_t glyph)
 {
-  static std::map<wchar_t, ComPtr<ID2D1PathGeometry>> shapes;
+  // Never released, as the factory in graphics.cpp.
+  static auto& shapes = *new std::map<wchar_t, ComPtr<ID2D1PathGeometry>>;
   auto found = shapes.find(glyph);
   if (found != shapes.end()) return found->second.Get();
   const char* data = TransportPath(glyph);

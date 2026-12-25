@@ -85,6 +85,9 @@ GitHub API rate limit is hit.
 .\build.ps1 -Configuration Debug -Test
 ```
 
+The x64 publish also puts `WPlayer_wlx.zip`, the Total Commander plugin, in `bin`.
+The installer leaves it out.
+
 `-Publish` empties `bin` first, so files from a 1.x publish (`wplayer.dll`,
 `TagLibSharp.dll`, runtime files) never remain beside the native executable,
 and it fails if any .NET file is found. Open the `wplayer` folder in Visual
@@ -483,6 +486,31 @@ or audio driver stops servicing audio for longer than the available headroom.
 
 Playback and seeking do not create temporary audio files. Missing decoders,
 invalid files and device errors are reported rather than silently skipped.
+
+## Total Commander plugin
+
+`bin\WPlayer_wlx.zip` is WPlayer's file information and play controls as a Lister
+plugin (`WPlayer.wlx64`) for 64-bit Total Commander. F3 and Quick View (Ctrl+Q) play
+the current audio file; there is no playlist and no Previous or Next button. To
+install it, press Enter on the zip in Total Commander and confirm. It carries its
+own `tag.dll` and does not need WPlayer to be installed.
+
+| Key | Action |
+| --- | --- |
+| Space | Play / pause |
+| Left / Right | Back / forward 5 seconds |
+| Up / Down | Volume |
+| M | Mute |
+
+Right-clicking opens a menu with play, stop, seek and mute. At the end the file
+rewinds, and Play starts it again. Starting playback in one Lister window pauses the
+others. The volume and mute are remembered. With several files selected, Lister's
+own N and P keys go through them.
+
+It plays the formats WPlayer plays: MP3, FLAC, WAV, M4A, WMA, AAC, AIFF, OGG, Opus,
+MKA and raw PCM, using Windows decoders. A file Windows cannot decode is left to
+Lister or another plugin. Raw files use the raw format last chosen in WPlayer; a
+camera `.raw` picture would play as noise.
 
 ## WinSap integration
 

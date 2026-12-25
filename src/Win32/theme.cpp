@@ -117,6 +117,11 @@ void Theme::Apply(AppTheme theme, AccentScheme accent)
   SetMenuMode(current.dark);
 }
 
+void Theme::SetPalette(bool dark, AccentScheme accent)
+{
+  current = Build(dark, accent);
+}
+
 const Palette& Theme::Current()
 {
   return current;

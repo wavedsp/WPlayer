@@ -27,9 +27,12 @@ namespace wplayer {
 
 namespace {
 
-ComPtr<ID2D1Factory1> factory;
+// Never released. In the Lister plugin their destructors would run while Total
+// Commander's process shuts down, when the display driver's threads are gone,
+// and crash inside the driver.
+ComPtr<ID2D1Factory1>& factory = *new ComPtr<ID2D1Factory1>;
 std::once_flag factoryOnce;
-ComPtr<IDWriteFactory> writer;
+ComPtr<IDWriteFactory>& writer = *new ComPtr<IDWriteFactory>;
 
 struct FormatKey {
   TextFont font;
@@ -47,7 +50,7 @@ struct FormatKey {
   }
 };
 
-std::map<FormatKey, ComPtr<IDWriteTextFormat>> formats;
+auto& formats = *new std::map<FormatKey, ComPtr<IDWriteTextFormat>>;
 
 const wchar_t* FamilyName(TextFont font)
 {

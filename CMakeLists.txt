@@ -72,6 +72,44 @@ target_link_options(wplayer PRIVATE /MANIFEST:NO)
 add_custom_command(TARGET wplayer POST_BUILD
   COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${WPLAYER_TAGLIB}/bin/tag.dll" "$<TARGET_FILE_DIR:wplayer>")
 
+# WPlayer.wlx64, the player as a Total Commander Lister plugin.
+# Total Commander is x64 only, so an ARM64 build leaves it out.
+if(CMAKE_CXX_COMPILER_ARCHITECTURE_ID MATCHES "^ARM")
+  set(WPLAYER_LISTER_DEFAULT OFF)
+else()
+  set(WPLAYER_LISTER_DEFAULT ON)
+endif()
+option(WPLAYER_LISTER "Build the Total Commander Lister plugin (WPlayer.wlx64)" ${WPLAYER_LISTER_DEFAULT})
+if(WPLAYER_LISTER)
+  add_library(wplayer_lister SHARED src/Win32/lister.cpp src/Win32/lister.rc src/Win32/lister.def)
+  target_link_libraries(wplayer_lister PRIVATE wplayer_ui delayimp)
+  # lister.cpp loads tag.dll from the plugin's own folder.
+  target_link_options(wplayer_lister PRIVATE /DELAYLOAD:tag.dll)
+  set_target_properties(wplayer_lister PROPERTIES OUTPUT_NAME WPlayer SUFFIX ".wlx64" PDB_NAME WPlayer.wlx64
+    ARCHIVE_OUTPUT_NAME wplayer_lister)
+
+  # WPlayer_wlx.zip: Total Commander offers to install a plugin from an archive with
+  # pluginst.inf at its root. `file=` names the 32-bit file; 64-bit Total Commander
+  # appends "64" itself.
+  set(WPLAYER_PACKAGE "${CMAKE_CURRENT_BINARY_DIR}/lister-package")
+  # The build changes into WORKING_DIRECTORY before any command runs.
+  file(MAKE_DIRECTORY "${WPLAYER_PACKAGE}")
+  file(GLOB licence_files CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/licenses/*")
+  add_custom_command(TARGET wplayer_lister POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E rm -rf licenses
+    COMMAND "${CMAKE_COMMAND}" -E make_directory licenses
+    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:wplayer_lister>" "${WPLAYER_TAGLIB}/bin/tag.dll"
+      "${CMAKE_CURRENT_SOURCE_DIR}/src/Win32/pluginst.inf" .
+    COMMAND "${CMAKE_COMMAND}" -E copy "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE" LICENSE.txt
+    COMMAND "${CMAKE_COMMAND}" -E copy ${licence_files} "${CMAKE_CURRENT_SOURCE_DIR}/native-dependencies.json" licenses
+    COMMAND "${CMAKE_COMMAND}" -E rm -f "$<TARGET_FILE_DIR:wplayer_lister>/WPlayer_wlx.zip"
+    COMMAND "${CMAKE_COMMAND}" -E tar cf "$<TARGET_FILE_DIR:wplayer_lister>/WPlayer_wlx.zip" --format=zip
+      WPlayer.wlx64 tag.dll pluginst.inf LICENSE.txt licenses
+    WORKING_DIRECTORY "${WPLAYER_PACKAGE}"
+    VERBATIM
+  )
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
   add_executable(wplayer_tests tests/Native/tests.cpp)
@@ -90,6 +128,9 @@ endif()
 
 if(MSVC)
   set(WPLAYER_TARGETS wplayer_core wplayer_ui wplayer)
+  if(WPLAYER_LISTER)
+    list(APPEND WPLAYER_TARGETS wplayer_lister)
+  endif()
   if(BUILD_TESTING)
     list(APPEND WPLAYER_TARGETS wplayer_tests wplayer_engine_tests)
   endif()

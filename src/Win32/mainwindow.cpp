@@ -128,35 +128,9 @@ struct Opening {
 };
 
 // .NET's "0.##".
-std::wstring Megabytes(long long bytes)
-{
-  wchar_t buffer[64]{};
-  swprintf_s(buffer, L"%.2f", static_cast<double>(bytes) / 1024.0 / 1024.0);
-  std::wstring text = buffer;
-  while (!text.empty() && text.back() == L'0') text.pop_back();
-  if (!text.empty() && text.back() == L'.') text.pop_back();
-  return text;
-}
-
 std::wstring Percent(double value)
 {
   return std::to_wstring(std::lround(value * 100)) + L"%";
-}
-
-std::wstring Join(const std::vector<std::wstring>& parts, const wchar_t* separator)
-{
-  std::wstring text;
-  for (const std::wstring& part : parts) {
-    if (part.empty()) continue;
-    if (!text.empty()) text += separator;
-    text += part;
-  }
-  return text;
-}
-
-bool IsBlank(const std::wstring& text)
-{
-  return Trim(text).empty();
 }
 
 std::wstring RawText(const PlayerSettings& settings)
@@ -1210,17 +1184,7 @@ void MainWindow::RefreshInfo()
     details.SetInfo(std::move(info));
     return;
   }
-  const Track& track = *selectedTrack;
-  info.title = IsBlank(track.title) ? track.FileName() : track.title;
-  info.artistAlbum = Join({ IsBlank(track.artist) ? L"" : track.artist, IsBlank(track.album) ? L"" : track.album }, L"  /  ");
-  const std::wstring channels = track.channels <= 0 ? L""
-    : track.channels == 2 ? L"Stereo (2 channels)" : std::to_wstring(track.channels) + L" channel";
-  info.format = Join({ track.Format(), track.sampleRate > 0 ? FormatThousands(static_cast<uint64_t>(track.sampleRate)) + L" Hz" : L"",
-    channels, track.bitsPerSample > 0 ? std::to_wstring(track.bitsPerSample) + L"-bit" : L"", track.DurationText(),
-    Megabytes(track.size) + L" MB" }, L"   |   ");
-  info.path = track.filePath;
-  info.issue = track.issue;
-  details.SetInfo(std::move(info));
+  details.SetInfo(Describe(*selectedTrack));
 }
 
 void MainWindow::RefreshFileCommands()

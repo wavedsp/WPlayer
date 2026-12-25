@@ -41,6 +41,8 @@ bool ResolveDark(AppTheme theme, bool systemDark);
 Palette Build(bool dark, AccentScheme accent);
 // Recomputes the process-wide palette; call again on WM_SETTINGCHANGE.
 void Apply(AppTheme theme, AccentScheme accent);
+// Only the palette: a plugin must not change the menus of the program it is loaded in.
+void SetPalette(bool dark, AccentScheme accent);
 const Palette& Current();
 // Title bar colours for a top-level window.
 void StyleWindow(HWND window);

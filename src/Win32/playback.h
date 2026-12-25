@@ -29,6 +29,7 @@ namespace wplayer {
 class PlaybackService {
 public:
   // Must be created on the UI thread; the poll timer runs on its message loop.
+  // Several can exist, each with its own engine (the Lister plugin has one per window).
   PlaybackService();
   ~PlaybackService();
   PlaybackService(const PlaybackService&) = delete;
@@ -62,6 +63,10 @@ public:
   std::function<void(const std::wstring&)> onWarning;
   // Runs once the audio endpoint has been prepared (or failed to).
   std::function<void()> onInitialized;
+  // Leaves the engine to a thread of its own when this object is destroyed, so a
+  // slow device or network file cannot hold up the UI thread. The code must then
+  // stay loaded, so a DLL has to be pinned.
+  bool releaseInBackground = false;
 
 private:
   static void CALLBACK TimerProc(HWND, UINT, UINT_PTR id, DWORD);

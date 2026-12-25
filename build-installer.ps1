@@ -87,7 +87,8 @@ try {
     }
     $productVersion = (Get-Item -LiteralPath (Join-Path $published 'wplayer.exe')).VersionInfo.ProductVersion
     if ($productVersion -ne $Version) { throw "$published\wplayer.exe is version $productVersion, not $Version. Run build.ps1 -Publish." }
-    Get-ChildItem -LiteralPath $published | ForEach-Object {
+    # Total Commander installs its plugin from the zip itself.
+    Get-ChildItem -LiteralPath $published | Where-Object Name -ne 'WPlayer_wlx.zip' | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $player -Recurse
     }
     Copy-Item -LiteralPath $winSapExecutable -Destination (Join-Path $winsap 'winsap.exe')

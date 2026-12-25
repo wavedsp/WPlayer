@@ -1,0 +1,5 @@
+[plugininstall]
+description=WPlayer - audio player with file information, cover and lyrics (WAV, MP3, WMA, FLAC, AAC, M4A, Ogg, Opus, AIFF, raw PCM)
+type=wlx
+file=WPlayer.wlx
+defaultdir=WPlayer

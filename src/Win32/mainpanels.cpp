@@ -599,6 +599,19 @@ HWND ControlsPanel::Create(HWND parent)
   return hwnd;
 }
 
+void ControlsPanel::UseSingleFile()
+{
+  singleFile = true;
+  nowPlaying->tooltip.clear();
+  for (Widget* widget : { info, previous, next, mode }) widget->visible = false;
+  back->tooltip = L"Back 5 seconds (Left)";
+  forward->tooltip = L"Forward 5 seconds (Right)";
+  mute->tooltip = L"Mute / restore volume (M)";
+  volume->tooltip = L"Volume (Up / Down)";
+  OnLayout();
+  Invalidate();
+}
+
 void ControlsPanel::SetNowPlaying(const std::wstring& text, bool enabled)
 {
   if (text == nowPlaying->text && enabled == nowPlaying->enabled) return;
@@ -641,6 +654,31 @@ void ControlsPanel::OnLayout()
 {
   const float left = 10, right = width - 10;
   const float row1 = 9, row2 = row1 + 18 + 4, row3 = row2 + 24 + 4;
+  if (singleFile) {
+    // As the panel narrows the volume loses its percentage, then its slider,
+    // and the seek bar its time.
+    const float stateText = state.empty() ? 0 : Gfx::Measure(state, Plain()).width + 1;
+    stateRect = { std::max(left, right - stateText), row1, right, row1 + 18 };
+    nowPlaying->rect = { left, row1, std::max(left, stateRect.left - 12), row1 + 18 };
+    timeShown = right - left >= 260;
+    timeRect = { right - 130, row2, right, row2 + 24 };
+    position->rect = { left, row2, timeShown ? timeRect.left - 10 : std::max(left, right), row2 + 24 };
+    float x = left;
+    for (Widget* button : { back, stop, play, forward }) {
+      button->rect = { x + 3, row3 + 3, x + 3 + IconWidth, row3 + 3 + IconHeight };
+      x += IconSlot;
+    }
+    const float room = right - x - IconSlot;
+    volume->visible = room >= 85;
+    volumeTextShown = room >= 85 + 35;
+    const float volumeRight = volumeTextShown ? right - 35 : right;
+    volumeTextRect = { volumeRight, row3, right, row3 + 36 };
+    volume->rect = { volumeRight - 85, row3 + 6, volumeRight, row3 + 30 };
+    const float muteRight = volume->visible ? volume->rect.left - 3 : right;
+    mute->visible = muteRight - IconWidth >= x;
+    mute->rect = { muteRight - IconWidth, row3 + 3, muteRight, row3 + 33 };
+    return;
+  }
   info->rect = { right - IconWidth, row1, right, row1 + 18 };
   const float stateWidth = state.empty() ? 0 : Gfx::Measure(state, Plain()).width + 1;
   stateRect = { info->rect.left - 8 - stateWidth, row1, info->rect.left - 8, row1 + 18 };
@@ -663,15 +701,15 @@ void ControlsPanel::OnPaint(Canvas& c)
   const Palette& p = Theme::Current();
   c.Clear(p.headerBackground);
   c.Fill(c.Snap(RectF{ 0, 0, width, 1 }), p.panelBorder);
-  c.Text(nowPlaying->text, nowPlaying->rect, Semibold(), p.text, nowPlaying->enabled ? 1.0f : 0.4f);
+  c.Text(nowPlaying->text, nowPlaying->rect, Semibold(), p.text, nowPlaying->enabled || singleFile ? 1.0f : 0.4f);
   c.Text(state, stateRect, Plain(), p.muted);
   TextStyle mono = Plain();
   mono.font = TextFont::Mono;
   mono.align = DWRITE_TEXT_ALIGNMENT_TRAILING;
-  c.Text(time, timeRect, mono, p.text);
+  if (timeShown) c.Text(time, timeRect, mono, p.text);
   TextStyle percent = Plain();
   percent.align = DWRITE_TEXT_ALIGNMENT_TRAILING;
-  c.Text(volumeText, volumeTextRect, percent, p.text);
+  if (volumeTextShown) c.Text(volumeText, volumeTextRect, percent, p.text);
   DrawWidgets(c);
 }
 
@@ -841,6 +879,51 @@ bool LyricsList::OnMessage(UINT message, WPARAM wParam, LPARAM, LRESULT&)
 }
 
 // ===================== Information details =======================
+
+namespace {
+
+std::wstring Megabytes(long long bytes)
+{
+  wchar_t buffer[64]{};
+  swprintf_s(buffer, L"%.2f", static_cast<double>(bytes) / 1024.0 / 1024.0);
+  std::wstring text = buffer;
+  while (!text.empty() && text.back() == L'0') text.pop_back();
+  if (!text.empty() && text.back() == L'.') text.pop_back();
+  return text;
+}
+
+std::wstring Join(const std::vector<std::wstring>& parts, const wchar_t* separator)
+{
+  std::wstring text;
+  for (const std::wstring& part : parts) {
+    if (part.empty()) continue;
+    if (!text.empty()) text += separator;
+    text += part;
+  }
+  return text;
+}
+
+bool IsBlank(const std::wstring& text)
+{
+  return Trim(text).empty();
+}
+
+} // namespace
+
+TrackInfo Describe(const Track& track)
+{
+  TrackInfo info;
+  info.title = IsBlank(track.title) ? track.FileName() : track.title;
+  info.artistAlbum = Join({ IsBlank(track.artist) ? L"" : track.artist, IsBlank(track.album) ? L"" : track.album }, L"  /  ");
+  const std::wstring channels = track.channels <= 0 ? L""
+    : track.channels == 2 ? L"Stereo (2 channels)" : std::to_wstring(track.channels) + L" channel";
+  info.format = Join({ track.Format(), track.sampleRate > 0 ? FormatThousands(static_cast<uint64_t>(track.sampleRate)) + L" Hz" : L"",
+    channels, track.bitsPerSample > 0 ? std::to_wstring(track.bitsPerSample) + L"-bit" : L"", track.DurationText(),
+    Megabytes(track.size) + L" MB" }, L"   |   ");
+  info.path = track.filePath;
+  info.issue = track.issue;
+  return info;
+}
 
 HWND DetailsPanel::Create(HWND parent)
 {

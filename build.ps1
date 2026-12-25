@@ -11,6 +11,7 @@ param(
 # ARM64 build tools are installed, ARM64 (Windows on ARM PCs) into out-arm64\. -Test
 # runs the native ctest suites (x64 only; ARM64 tests cannot run on an x64 PC);
 # -Publish (or its alias -Portable) stages the x64 app in bin\ and the ARM64 app in bin-arm64\.
+# The Total Commander Lister plugin (WPlayer_wlx.zip) is x64 only and goes to bin\.
 $ErrorActionPreference = 'Stop'
 if ($Portable) { $Publish = $true }
 . (Join-Path $PSScriptRoot 'vs-helper.ps1')
@@ -86,8 +87,11 @@ if (-not $NoArm64) {
 if ($Publish) {
     $destination = Join-Path $PSScriptRoot 'bin'
     Publish-WPlayer $build $native $destination
+    # The zip is complete by itself: Total Commander installs the plugin from it.
+    Copy-Item -LiteralPath (Join-Path $build "$Configuration\WPlayer_wlx.zip") -Destination $destination
     $version = (Get-Item -LiteralPath (Join-Path $destination 'wplayer.exe')).VersionInfo.ProductVersion
     Write-Output "Native WPlayer $version (no .NET runtime required): $(Join-Path $destination 'wplayer.exe')"
+    Write-Output "Total Commander Lister plugin: $(Join-Path $destination 'WPlayer_wlx.zip')"
     if ($arm64) {
         $arm64Destination = Join-Path $PSScriptRoot 'bin-arm64'
         Publish-WPlayer $arm64Build $arm64Native $arm64Destination

@@ -140,6 +140,9 @@ class ControlsPanel : public Panel {
 public:
   static constexpr float Height = 103;
   HWND Create(HWND parent);
+  // For the Lister plugin: no playlist, so no Previous, Next, play order or
+  // information toggle, and a layout that also fits a narrow panel.
+  void UseSingleFile();
   void SetNowPlaying(const std::wstring& text, bool enabled);
   void SetState(const std::wstring& text);
   void SetTime(const std::wstring& text);
@@ -170,6 +173,8 @@ private:
   RectF stateRect, timeRect, volumeTextRect;
   Widget* nowPlaying = nullptr;
   bool nowPlayingPressed = false;
+  bool singleFile = false;
+  bool timeShown = true, volumeTextShown = true;
 };
 
 // ===================== Lyrics =======================
@@ -210,6 +215,9 @@ struct TrackInfo {
   std::wstring path;
   std::wstring issue;
 };
+
+// The information lines of a track.
+TrackInfo Describe(const Track& track);
 
 class DetailsPanel : public Panel {
 public:
