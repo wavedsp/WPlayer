@@ -243,6 +243,8 @@ void ShowHelpTopics(HWND owner, const std::wstring& library)
     L"chevron beside the playing file name folds it away; click that name to jump to the playing file.\n"
     L"- **Toolbar** (bottom): previous and next track, five seconds back or forward, stop, play and pause, "
     L"volume and mute, and the position bar for seeking.\n"
+    L"On a touch screen, move a long list or the lyrics with one finger. Timed lyrics follow the song again "
+    L"about four seconds later. To reorder a long list by finger, start the drag sideways.\n"
     L"Both dividers can be dragged. Each playlist remembers its own selected file and position, so "
     L"switching away and back returns to where you were.\n"
 

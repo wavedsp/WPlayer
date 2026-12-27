@@ -185,6 +185,40 @@ bool Panel::OnMessage(UINT, WPARAM, LPARAM, LRESULT&)
   return false;
 }
 
+void Panel::OnFinger(float, bool)
+{
+}
+
+/*****************************************************************************
+ * Panel::Gesture
+ *
+ * One finger moves a list with its contents; Windows by itself only turns
+ * the drag into scrollbar lines. A drag that starts sideways stays a mouse
+ * drag, which reorders rows, and so does any drag in a list that fits.
+ *
+ *****************************************************************************/
+bool Panel::Gesture(UINT message, LPARAM lParam)
+{
+  if (message == WM_GESTURENOTIFY) {
+    GESTURECONFIG pan{ GID_PAN, 0, GC_PAN };
+    if (GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_VSCROLL) {
+      pan.dwWant = GC_PAN | GC_PAN_WITH_SINGLE_FINGER_VERTICALLY | GC_PAN_WITH_GUTTER | GC_PAN_WITH_INERTIA;
+      pan.dwBlock = GC_PAN_WITH_SINGLE_FINGER_HORIZONTALLY;
+    }
+    SetGestureConfig(hwnd, 0, 1, &pan, sizeof(pan));
+    return false;
+  }
+  const auto handle = reinterpret_cast<HGESTUREINFO>(lParam);
+  GESTUREINFO info{ sizeof(info) };
+  if (!GetGestureInfo(handle, &info) || info.dwID != GID_PAN) return false;
+  CloseGestureInfoHandle(handle);
+  if (info.dwFlags & GF_BEGIN) fingerY = info.ptsLocation.y;
+  const LONG moved = info.ptsLocation.y - fingerY;
+  fingerY = info.ptsLocation.y;
+  OnFinger(ToDip(moved), (info.dwFlags & GF_END) != 0);
+  return true;
+}
+
 LRESULT CALLBACK Panel::Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
 {
   auto* panel = reinterpret_cast<Panel*>(GetWindowLongPtrW(window, GWLP_USERDATA));
@@ -198,6 +232,10 @@ LRESULT Panel::Dispatch(UINT message, WPARAM wParam, LPARAM lParam)
   const bool handled = OnMessage(message, wParam, lParam, result);
   if (handled) return result;
   switch (message) {
+  case WM_GESTURENOTIFY:
+  case WM_GESTURE:
+    if (Gesture(message, lParam)) return 0;
+    break;
   case WM_ERASEBKGND:
     return 1;
   case WM_PAINT: {

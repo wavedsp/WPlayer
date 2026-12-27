@@ -153,6 +153,7 @@ protected:
     c.PopClip();
     c.Border({ 0, 0, width, height }, 1, 1, 1, 1, p.panelBorder);
   }
+  void OnFinger(float distance, bool) override { ScrollTo(offset - distance); }
   bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) override
   {
     switch (message) {

@@ -750,6 +750,9 @@ bool ControlsPanel::OnMessage(UINT message, WPARAM, LPARAM lParam, LRESULT& resu
 
 // ===================== Lyrics =======================
 
+// Milliseconds before lyrics scrolled by finger follow the song again.
+constexpr ULONGLONG FingerHold = 4000;
+
 HWND LyricsList::Create(HWND parent)
 {
   Panel::Create(parent, WS_CHILD | WS_VSCROLL | WS_CLIPSIBLINGS);
@@ -769,6 +772,7 @@ void LyricsList::SetDocument(const LyricsDocument* value)
   document = value;
   current = -1;
   offset = 0;
+  heldUntil = 0;
   measuredWidth = -1;
   tip->tooltip = document ? document->source : std::wstring();
   RefreshTooltip();
@@ -809,8 +813,15 @@ void LyricsList::SetCurrent(int index)
   current = index;
   Measure();
   UpdateScroll();
-  CenterCurrent();
+  if (GetTickCount64() >= heldUntil) CenterCurrent();
   Invalidate();
+}
+
+// The lyrics stay where a finger puts them until a while after it is lifted.
+void LyricsList::OnFinger(float distance, bool end)
+{
+  heldUntil = end ? GetTickCount64() + FingerHold : ULLONG_MAX;
+  ScrollTo(offset - distance);
 }
 
 void LyricsList::CenterCurrent()

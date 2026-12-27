@@ -71,6 +71,7 @@ protected:
   void OnPaint(Canvas& canvas) override;
   void OnLayout() override;
   bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) override;
+  void OnFinger(float distance, bool) override { ScrollTo(offset - distance); }
 
 private:
   float HeaderHeight() const;

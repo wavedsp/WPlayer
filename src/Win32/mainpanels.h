@@ -72,6 +72,7 @@ protected:
   void OnPaint(Canvas& canvas) override;
   void OnLayout() override;
   bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) override;
+  void OnFinger(float distance, bool) override { ScrollTo(offset - distance); }
 
 private:
   int RowAt(float y) const;
@@ -191,6 +192,7 @@ protected:
   void OnPaint(Canvas& canvas) override;
   void OnLayout() override;
   bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result) override;
+  void OnFinger(float distance, bool end) override;
 
 private:
   void Measure();
@@ -203,6 +205,7 @@ private:
   float measuredWidth = -1;
   int current = -1;
   float offset = 0;
+  ULONGLONG heldUntil = 0;   // tick count; scrolled by finger, not following the song
   Widget* tip = nullptr;
 };
 

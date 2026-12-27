@@ -253,6 +253,8 @@ Windows' existing app-theme preference.
   An accent-colored insertion line shows the destination, and hovering near an edge
   scrolls the list. Reordering is saved immediately and does not interrupt playback.
   Dragging or move up/down clears display-only column sorting.
+  On a touch screen, one finger moves a playlist or file list that is longer than its
+  panel; to reorder rows there by finger, start the drag sideways.
 - **Info panel (lower right):** four lines for title, artist/album, format and
   path, without a redundant heading. Embedded cover art is read asynchronously
   from file tags, with the Windows thumbnail handler as a fallback, and displayed in a square beside those lines,
@@ -393,7 +395,8 @@ and WMA WM/Lyrics tags. Displaying lyrics does not modify audio or lyrics files.
 UTF-8 and BOM-marked UTF-16 sidecars are supported. Timed LRC lyrics show the current
 line in bold accent-colored text without a background highlight or a heading.
 Scrolling keeps it near the middle of the lyric viewport where possible, including
-after resizing and seeking; repeated timestamps
+after resizing and seeking. One finger moves the lyrics on a touch screen; they follow
+the song again about four seconds after they stop moving. Repeated timestamps
 and the global millisecond offset are supported. Plain lyrics remain manually
 scrollable. Lyrics for a different selected file do not follow the playing song's
 clock. Loading runs asynchronously, and missing lyrics leave no empty pane;

@@ -93,6 +93,9 @@ protected:
   virtual void OnLayout() {}
   // Return true when handled; result is then the window procedure's return value.
   virtual bool OnMessage(UINT message, WPARAM wParam, LPARAM lParam, LRESULT& result);
+  // A finger moved a list that shows its scrollbar, by `distance` DIPs (down is
+  // positive); `end` once it, and the glide after it, has stopped.
+  virtual void OnFinger(float distance, bool end);
   Widget& Add(WidgetType type);
   Widget* HitTest(float x, float y) const;
   void DrawWidget(Canvas& canvas, const Widget& widget) const;
@@ -112,6 +115,7 @@ protected:
 private:
   static LRESULT CALLBACK Procedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam);
   LRESULT Dispatch(UINT message, WPARAM wParam, LPARAM lParam);
+  bool Gesture(UINT message, LPARAM lParam);
   void SetHot(Widget* widget);
   void SlideTo(Widget& slider, float x);
   void EndSlide();
@@ -120,6 +124,7 @@ private:
   Widget* pressed = nullptr;
   HWND tooltip = nullptr;
   bool tracking = false;
+  LONG fingerY = 0;
 };
 
 // Value for a slider thumb x position (DIPs), and the reverse.
